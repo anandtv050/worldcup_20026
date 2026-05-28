@@ -1,0 +1,13 @@
+{
+  "name": "World Cup 2026 Prediction Hub",
+  "short_name": "WC 2026",
+  "description": "Predict every match. Climb the leaderboard. Earn real rewards.",
+  "start_url": "/matches",
+  "display": "standalone",
+  "background_color": "#0a0e1a",
+  "theme_color": "#0a4d2e",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
