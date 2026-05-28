@@ -341,3 +341,85 @@ def send_pre_match_reminders() -> dict:
     """Stub for now — would send email/push to users who haven't predicted T-30m matches."""
     # Implementation deferred — see plan section "Audience capture"
     return {"sent": 0}
+
+
+@celery_app.task(name="tasks.import_wc_fixtures")
+def import_wc_fixtures() -> dict:
+    """Pull WC2026 fixtures from football-data.org. Safe when no API key (no-op)."""
+    from fixture_importer import import_fixtures
+    return import_fixtures(dry_run=False)
+
+
+# Streak milestones: hit a streak of N, get bonus pts. Idempotent via ledger uq.
+STREAK_BONUSES = {3: 5, 5: 15, 10: 50, 20: 200}
+
+
+@celery_app.task(name="tasks.award_streak_milestones")
+def award_streak_milestones(user_id: int) -> dict:
+    """Called after compute_points_for_match for each user whose streak ticked up.
+    Awards a one-time bonus per milestone via ON CONFLICT DO NOTHING.
+    """
+    with SessionLocal() as db:
+        row = db.execute(
+            text("SELECT current_streak FROM users WHERE id = :u"),
+            {"u": user_id},
+        ).first()
+        if not row:
+            return {"error": "no_user"}
+        streak = row[0]
+        awarded: list[int] = []
+        for milestone, bonus in STREAK_BONUSES.items():
+            if streak < milestone:
+                continue
+            inserted = db.execute(
+                text(
+                    """
+                    INSERT INTO points_ledger (user_id, delta, reason, ref_table, ref_id, note)
+                    VALUES (:u, :d, 'streak_bonus', 'streak_milestone', :m, :note)
+                    ON CONFLICT ON CONSTRAINT uq_ledger_idempotency DO NOTHING
+                    RETURNING id
+                    """
+                ),
+                {"u": user_id, "d": bonus, "m": milestone, "note": f"{milestone}-streak"},
+            ).first()
+            if inserted:
+                db.execute(
+                    text("UPDATE users SET total_points = total_points + :d, xp = xp + :d WHERE id = :u"),
+                    {"d": bonus, "u": user_id},
+                )
+                awarded.append(bonus)
+        db.commit()
+    return {"awarded": awarded, "streak": streak}
+
+
+@celery_app.task(name="tasks.award_daily_login")
+def award_daily_login(user_id: int, today_yyyymmdd: str) -> dict:
+    """Award 1 point per day, idempotent by date.
+    Called by API on /auth/me first call of the day, or by a scheduled job.
+    """
+    with SessionLocal() as db:
+        inserted = db.execute(
+            text(
+                """
+                INSERT INTO points_ledger (user_id, delta, reason, ref_table, ref_id, note)
+                VALUES (:u, 1, 'daily_login', 'date', :d, :n)
+                ON CONFLICT ON CONSTRAINT uq_ledger_idempotency DO NOTHING
+                RETURNING id
+                """
+            ),
+            {"u": user_id, "d": _date_to_int(today_yyyymmdd), "n": today_yyyymmdd},
+        ).first()
+        if inserted:
+            db.execute(
+                text("UPDATE users SET total_points = total_points + 1, xp = xp + 1 WHERE id = :u"),
+                {"u": user_id},
+            )
+            db.commit()
+            return {"awarded": True}
+        db.commit()
+        return {"awarded": False, "reason": "already_awarded_today"}
+
+
+def _date_to_int(yyyymmdd: str) -> int:
+    """Pack a date as a 32-bit-safe int for the ref_id column (BIGINT)."""
+    return int(yyyymmdd.replace("-", ""))

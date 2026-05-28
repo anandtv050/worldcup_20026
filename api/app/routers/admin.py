@@ -8,7 +8,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -17,9 +17,12 @@ from app.models import (
     AffiliateProduct,
     HotTake,
     Match,
+    Prediction,
+    Redemption,
     RewardTier,
     Sponsor,
     Team,
+    User,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -184,3 +187,158 @@ async def create_affiliate_product(data: AffiliateProductIn, db: AsyncSession = 
     await db.commit()
     await db.refresh(p)
     return {"id": p.id}
+
+
+# ===== LIST endpoints (read-only) =====
+@router.get("/teams", dependencies=[Depends(require_admin)])
+async def list_teams(db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(Team).order_by(Team.code))).all()
+    return [{"id": t.id, "code": t.code, "name": t.name, "group_code": t.group_code, "flag_url": t.flag_url} for t in rows]
+
+
+@router.get("/matches", dependencies=[Depends(require_admin)])
+async def list_admin_matches(db: AsyncSession = Depends(get_db), limit: int = 200):
+    rows = (await db.scalars(select(Match).order_by(Match.kickoff_utc).limit(limit))).all()
+    return [
+        {
+            "id": m.id,
+            "home_team_id": m.home_team_id,
+            "away_team_id": m.away_team_id,
+            "kickoff_utc": m.kickoff_utc,
+            "status": m.status,
+            "home_score": m.home_score,
+            "away_score": m.away_score,
+            "stage": m.stage,
+            "venue": m.venue,
+        }
+        for m in rows
+    ]
+
+
+@router.get("/hot-takes", dependencies=[Depends(require_admin)])
+async def list_admin_hot_takes(db: AsyncSession = Depends(get_db), match_id: int | None = None):
+    stmt = select(HotTake).order_by(desc(HotTake.id))
+    if match_id is not None:
+        stmt = stmt.where(HotTake.match_id == match_id)
+    rows = (await db.scalars(stmt)).all()
+    return [
+        {
+            "id": h.id,
+            "match_id": h.match_id,
+            "prompt_text": h.prompt_text,
+            "points_if_correct": h.points_if_correct,
+            "opens_at_utc": h.opens_at_utc,
+            "closes_at_utc": h.closes_at_utc,
+            "resolved_value": h.resolved_value,
+            "resolved_at": h.resolved_at,
+        }
+        for h in rows
+    ]
+
+
+@router.get("/reward-tiers", dependencies=[Depends(require_admin)])
+async def list_admin_rewards(db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(RewardTier).order_by(RewardTier.points_required))).all()
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "description": r.description,
+            "points_required": r.points_required,
+            "stock": r.stock,
+            "type": r.type,
+            "active": r.active,
+            "image_url": r.image_url,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/sponsors", dependencies=[Depends(require_admin)])
+async def list_admin_sponsors(db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(Sponsor).order_by(Sponsor.id.desc()))).all()
+    return [
+        {
+            "id": s.id,
+            "name": s.name,
+            "slot": s.slot,
+            "target_url": s.target_url,
+            "banner_url": s.banner_url,
+            "active": s.active,
+            "active_from": s.active_from,
+            "active_to": s.active_to,
+        }
+        for s in rows
+    ]
+
+
+@router.get("/affiliate-products", dependencies=[Depends(require_admin)])
+async def list_admin_products(db: AsyncSession = Depends(get_db)):
+    rows = (await db.scalars(select(AffiliateProduct).order_by(AffiliateProduct.id.desc()))).all()
+    return [
+        {
+            "id": p.id,
+            "title": p.title,
+            "sponsor_id": p.sponsor_id,
+            "price": p.price,
+            "affiliate_url": p.affiliate_url,
+            "commission_pct": p.commission_pct,
+            "active": p.active,
+            "image_url": p.image_url,
+        }
+        for p in rows
+    ]
+
+
+@router.get("/redemptions", dependencies=[Depends(require_admin)])
+async def list_admin_redemptions(db: AsyncSession = Depends(get_db), status: str | None = None, limit: int = 100):
+    stmt = select(Redemption).order_by(desc(Redemption.created_at)).limit(limit)
+    if status:
+        stmt = stmt.where(Redemption.status == status)
+    rows = (await db.scalars(stmt)).all()
+    return [
+        {
+            "id": r.id,
+            "user_id": r.user_id,
+            "reward_tier_id": r.reward_tier_id,
+            "points_spent": r.points_spent,
+            "status": r.status,
+            "shipping_json": r.shipping_json,
+            "admin_notes": r.admin_notes,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+class RedemptionUpdateIn(BaseModel):
+    status: str = Field(pattern="^(pending|fulfilled|rejected)$")
+    admin_notes: str | None = None
+
+
+@router.post("/redemptions/{redemption_id}/update", dependencies=[Depends(require_admin)])
+async def update_redemption(redemption_id: int, data: RedemptionUpdateIn, db: AsyncSession = Depends(get_db)):
+    r = await db.scalar(select(Redemption).where(Redemption.id == redemption_id))
+    if not r:
+        raise HTTPException(status_code=404, detail="Redemption not found")
+    r.status = data.status
+    if data.admin_notes is not None:
+        r.admin_notes = data.admin_notes
+    await db.commit()
+    return {"ok": True, "id": r.id, "status": r.status}
+
+
+@router.get("/stats", dependencies=[Depends(require_admin)])
+async def admin_stats(db: AsyncSession = Depends(get_db)):
+    users_count = await db.scalar(select(func.count(User.id)))
+    matches_count = await db.scalar(select(func.count(Match.id)))
+    final_matches = await db.scalar(select(func.count(Match.id)).where(Match.status == "final"))
+    predictions_count = await db.scalar(select(func.count(Prediction.id)))
+    pending_redemptions = await db.scalar(select(func.count(Redemption.id)).where(Redemption.status == "pending"))
+    return {
+        "users": users_count,
+        "matches_total": matches_count,
+        "matches_final": final_matches,
+        "predictions": predictions_count,
+        "redemptions_pending": pending_redemptions,
+    }

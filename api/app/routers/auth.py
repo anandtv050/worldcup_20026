@@ -82,7 +82,32 @@ async def logout(response: Response) -> dict:
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: User = Depends(get_current_user)) -> User:
+async def me(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+    # Daily login bonus: idempotent via ledger uq, +1 point per day.
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    date_int = int(today.replace("-", ""))
+    from sqlalchemy import text as sql_text
+    result = await db.execute(
+        sql_text(
+            """
+            INSERT INTO points_ledger (user_id, delta, reason, ref_table, ref_id, note)
+            VALUES (:u, 1, 'daily_login', 'date', :d, :n)
+            ON CONFLICT ON CONSTRAINT uq_ledger_idempotency DO NOTHING
+            RETURNING id
+            """
+        ),
+        {"u": user.id, "d": date_int, "n": today},
+    )
+    inserted = result.first()
+    if inserted:
+        await db.execute(
+            sql_text("UPDATE users SET total_points = total_points + 1, xp = xp + 1 WHERE id = :u"),
+            {"u": user.id},
+        )
+        await db.commit()
+        await db.refresh(user)
+    else:
+        await db.commit()  # close out the no-op tx cleanly
     return user
 
 

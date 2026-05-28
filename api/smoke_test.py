@@ -156,20 +156,63 @@ try:
 except Exception as e:
     step(f"compute_points failed: {e}", False)
 
-# 11. Check Alice's profile: should have +10 (match) +15 (hot take) = 25 points
+# 11. Check Alice's profile. Expect 25 (10 match + 15 hot take) + 1 daily login
+#     bonus = 26. /auth/me also fires the daily login award on first call of day.
 sc, alice_me, _ = req("GET", "/auth/me", cookies=alice_auth)
-step("Alice has 25 total points (10 match + 15 hot take)",
-     alice_me["total_points"] == 25, f"got {alice_me['total_points']}")
+step("Alice has 26 points (10 match + 15 hot take + 1 daily login)",
+     alice_me["total_points"] == 26, f"got {alice_me['total_points']}")
 step("Alice streak = 1", alice_me["current_streak"] == 1, alice_me)
 
-# 12. Bob's profile: 0 points (wrong prediction), streak reset to 0
+# Daily login is idempotent — second /auth/me should NOT add another point
+sc, alice_me2, _ = req("GET", "/auth/me", cookies=alice_auth)
+step("Daily login is idempotent (still 26 on second /me)",
+     alice_me2["total_points"] == 26, f"got {alice_me2['total_points']}")
+
+# 12. Bob's profile: 0 from match + 1 from daily login = 1, streak reset to 0
 sc, bob_me, _ = req("GET", "/auth/me", cookies=bob_auth)
-step("Bob has 0 points", bob_me["total_points"] == 0, bob_me)
+step("Bob has 1 point (0 match + 1 daily login)",
+     bob_me["total_points"] == 1, f"got {bob_me['total_points']}")
 step("Bob streak reset to 0", bob_me["current_streak"] == 0, bob_me)
 
-# 13. Points history for Alice should have 2 ledger rows
+# 13. Points history for Alice should have >= 3 ledger rows now
 sc, hist, _ = req("GET", "/profile/points-history?limit=10", cookies=alice_auth)
-step("Alice points history has >= 2 rows", len(hist) >= 2, [r["reason"] for r in hist])
+step("Alice points history has >= 3 rows (match, hot take, daily login)",
+     len(hist) >= 3, [r["reason"] for r in hist])
+
+# 14. Reward redemption flow — create a cheap tier, redeem it, verify atomicity
+sc, mini_tier, _ = req("POST", "/admin/reward-tiers", {
+    "name": f"Smoke-test Sticker {ts}",
+    "description": "Auto-generated for smoke test",
+    "points_required": 10,
+    "stock": 5,
+    "type": "voucher",
+}, headers=admin_h)
+step("Admin create cheap reward tier", sc == 200, mini_tier)
+
+sc, tiers, _ = req("GET", "/rewards/tiers")
+step("Reward tiers list visible to user", any(t["id"] == mini_tier["id"] for t in tiers), f"{len(tiers)} tier(s)")
+
+before_pts = alice_me2["total_points"]
+sc, redemption, _ = req("POST", "/rewards/redeem", {"reward_tier_id": mini_tier["id"]}, cookies=alice_auth)
+step("Alice redeems cheap reward", sc == 201 and redemption["status"] == "pending", redemption)
+
+sc, alice_after, _ = req("GET", "/auth/me", cookies=alice_auth)
+step(f"Alice points dropped by 10 (atomically)",
+     alice_after["total_points"] == before_pts - 10,
+     f"before={before_pts} after={alice_after['total_points']}")
+
+sc, mine, _ = req("GET", "/rewards/my-redemptions", cookies=alice_auth)
+step("Alice can see her pending redemption", any(r["id"] == redemption["id"] for r in mine), mine)
+
+# Admin marks it fulfilled
+sc, upd, _ = req("POST", f"/admin/redemptions/{redemption['id']}/update",
+                 {"status": "fulfilled", "admin_notes": "Shipped via India Post"}, headers=admin_h)
+step("Admin marks redemption fulfilled", sc == 200 and upd["status"] == "fulfilled", upd)
+
+# 15. Share card generation (no Redis needed)
+sc, share, _ = req("POST", f"/share/prediction/{match_id}", {"platform": "whatsapp"}, cookies=alice_auth)
+step("Alice generates prediction share card",
+     sc == 200 and share["url"].startswith("/share-cards/") and share["url"].endswith(".png"), share)
 
 # 14. Leaderboard should put Alice ahead of Bob (Redis-backed — works only if Memurai running)
 sc, lb, _ = req("GET", "/leaderboard")

@@ -19,6 +19,7 @@ from app.routers import (
     rewards as rewards_router,
     shop as shop_router,
     admin as admin_router,
+    share as share_router,
 )
 
 settings = get_settings()
@@ -95,6 +96,7 @@ app.include_router(profile_router.router)
 app.include_router(rewards_router.router)
 app.include_router(shop_router.router)
 app.include_router(admin_router.router)
+app.include_router(share_router.router)
 
 
 @app.exception_handler(Exception)
