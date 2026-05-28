@@ -1,12 +1,12 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, get_optional_user
 from app.models import HotTake, HotTakePick, User
 from app.schemas import HotTakeOut, HotTakePickIn, HotTakePickOut
 
@@ -66,3 +66,44 @@ async def my_picks(
         .order_by(HotTakePick.created_at.desc())
     )
     return list((await db.scalars(stmt)).all())
+
+
+@router.get("/{hot_take_id}/signal")
+async def hot_take_signal(
+    hot_take_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+) -> dict:
+    """Community signal: how many users picked each option, and what the
+    current user picked. Drives the "87% disagreed with me" share card hook."""
+    take = await db.scalar(select(HotTake).where(HotTake.id == hot_take_id))
+    if not take:
+        raise HTTPException(status_code=404, detail="Hot take not found")
+
+    rows = (
+        await db.execute(
+            select(HotTakePick.user_answer, func.count(HotTakePick.id))
+            .where(HotTakePick.hot_take_id == hot_take_id)
+            .group_by(HotTakePick.user_answer)
+        )
+    ).all()
+    counts = {answer: count for answer, count in rows}
+    total = sum(counts.values()) or 1
+    percentages = {a: round(c * 100 / total) for a, c in counts.items()}
+
+    your_pick: str | None = None
+    if user:
+        your_pick = await db.scalar(
+            select(HotTakePick.user_answer).where(
+                HotTakePick.user_id == user.id, HotTakePick.hot_take_id == hot_take_id
+            )
+        )
+
+    return {
+        "hot_take_id": hot_take_id,
+        "total_picks": sum(counts.values()),
+        "counts": counts,
+        "percentages": percentages,
+        "your_pick": your_pick,
+        "resolved_value": take.resolved_value,
+    }

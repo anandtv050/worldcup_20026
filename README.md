@@ -1,10 +1,31 @@
 # World Cup 2026 Prediction Hub
 
-A prediction + competition platform for FIFA World Cup 2026. Users predict match winners, take bold "hot takes", climb global / country leaderboards, build streaks, and redeem points for real rewards (jerseys, turf bookings).
+Predict every match. Take bold "hot takes". Climb the global + country leaderboard. Build streaks. Cash points in for jerseys, turf-booking slots, and vouchers.
 
-**Target launch: June 11, 2026** (World Cup opener).
+**Target launch: June 11, 2026** (FIFA World Cup 2026 opener).
 
 See [`plan.md`](./plan.md) for the full build plan.
+
+---
+
+## What works today (verified)
+
+- **34/34 pytest tests pass** + a 22-assertion end-to-end smoke test
+- Email/password auth with httpOnly JWT cookies (+ Google OAuth wired but optional)
+- Match listing with TZ-aware countdown
+- Predictions with **server-side kickoff lock** (no client-side time trust)
+- Hot takes with bold-take points (+5..+25)
+- Points compute (exact / correct winner+GD / correct winner / wrong): 10 / 7 / 5 / 0
+- Idempotent points ledger (re-running compute is safe)
+- Streaks with milestone bonuses (+5/+15/+50/+200 at 3/5/10/20)
+- **Daily login bonus** (+1, idempotent per UTC day)
+- Global + country leaderboards (Redis sorted sets — needs Memurai)
+- Reward redemption with **atomic point deduction** + admin fulfillment workflow
+- Sponsors + affiliate `/shop` with click logging
+- **Share cards**: 1080x1080 PNGs via Pillow → local in dev, Cloudflare R2 in prod
+- **Hot take community signal** (% who agreed with each option)
+- Token-gated admin app with full CRUD + lists + stats + redemption queue
+- Real WC2026 data seeded: 48 teams, 10 opening fixtures, hot takes, 6 reward tiers
 
 ---
 
@@ -13,10 +34,13 @@ See [`plan.md`](./plan.md) for the full build plan.
 ```
 worldcup2026/
 ├── api/        FastAPI backend (REST + OpenAPI). Source of truth.
-├── web/        React user-facing PWA (Vite + TS + Tailwind).
-├── admin/      React admin dashboard. Separate app, DB-only coupling.
-├── worker/     Celery worker — match locker, points compute, hot take resolver, share-card generation.
-├── infra/      Deploy configs (Railway, Cloudflare, Procfile).
+│   ├── app/    Routers, models, schemas, share-card generator
+│   ├── tests/  34 pytest tests
+│   └── smoke_test.py  end-to-end live test, 22 assertions
+├── web/        React user-facing PWA (Vite + TS + Tailwind + TanStack Query)
+├── admin/      React admin dashboard. Separate app, DB-only coupled.
+├── worker/     Celery worker — match locker, points compute, fixture importer
+├── infra/      Procfile, Railway config, DEPLOY.md
 └── README.md
 ```
 
@@ -25,87 +49,107 @@ worldcup2026/
 ## Local setup (Windows)
 
 ### Prerequisites
-- Python 3.12+ (you have 3.14 ✓)
-- Node 20+ (you have 22 ✓)
-- PostgreSQL 17 (already installed at `C:\Program Files\PostgreSQL\17\` ✓)
-- **Memurai Developer Edition** — Redis for Windows. Download free at https://www.memurai.com/get-memurai. Installs as a Windows service running on `localhost:6379`.
+- **Python 3.12** (already installed at `C:\Users\anand\AppData\Local\Programs\Python\Python312\python.exe`. Python 3.14 doesn't have wheels for Pillow/asyncpg/pydantic-core yet — DO NOT use it.)
+- **Node 20+** (you have 22)
+- **PostgreSQL 17** (already installed)
+- **Memurai Developer Edition** — Redis for Windows. https://www.memurai.com/get-memurai (free, runs as Windows service)
 
-### 1. Create the database
+### One-time setup
 
 ```powershell
+# 1. Create the database
 & "C:\Program Files\PostgreSQL\17\bin\createdb.exe" -U postgres worldcup2026
-```
 
-When prompted, enter your Postgres password (the one you set during install).
-
-### 2. Configure env vars
-
-```powershell
+# 2. Copy and edit env. Set DATABASE_URL with your Postgres password (URL-encoded).
 copy api\.env.example api\.env
-# Then edit api\.env and set DATABASE_URL with your postgres password
-```
+# Then open api\.env and replace YOUR_POSTGRES_PASSWORD. If your password has '@', use '%40'.
 
-### 3. Install + run the API
-
-```powershell
+# 3. Install API + worker deps
 cd api
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 alembic upgrade head
-python -m uvicorn app.main:app --reload --port 8000
+python seed_demo_data.py   # 48 teams + 10 fixtures + 6 rewards
+deactivate
+cd ..
+
+# 4. Install web + admin
+cd web && npm install && cd ..
+cd admin && npm install && cd ..
 ```
 
-API is now live at http://localhost:8000 — OpenAPI docs at http://localhost:8000/docs.
-
-### 4. Install + run the worker (separate terminal)
+### Run (4 terminals)
 
 ```powershell
-cd worker
-python -m venv .venv
-.venv\Scripts\Activate.ps1
+# Terminal 1 — API
+cd api && .venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload --port 8000
+
+# Terminal 2 — Celery worker (needs Memurai running)
+cd worker && python -m venv .venv && .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 celery -A celery_app worker --loglevel=info --pool=solo
-# In another terminal:
-celery -A celery_app beat --loglevel=info
+# (in another terminal: celery -A celery_app beat --loglevel=info)
+
+# Terminal 3 — Web
+cd web && npm run dev
+# Open http://localhost:5173
+
+# Terminal 4 — Admin
+cd admin && npm run dev
+# Open http://localhost:5174
+# Paste the ADMIN_TOKEN from api\.env on first load
 ```
 
-> Note: `--pool=solo` is required on Windows. Linux/Railway uses `--pool=prefork`.
-
-### 5. Install + run the web frontend (separate terminal)
+### Verify (everything in one shot)
 
 ```powershell
-cd web
-npm install
-npm run dev
+cd api && .venv\Scripts\Activate.ps1
+python smoke_test.py    # 22 live assertions vs running API
+pytest tests/           # 34 unit/integration tests
 ```
-
-Web is now at http://localhost:5173.
-
-### 6. Install + run the admin frontend (separate terminal)
-
-```powershell
-cd admin
-npm install
-npm run dev
-```
-
-Admin is now at http://localhost:5174.
 
 ---
 
-## Deployment
+## Production deploy
 
-See [`infra/DEPLOY.md`](./infra/DEPLOY.md) for Railway + Cloudflare deployment instructions.
+See [`infra/DEPLOY.md`](./infra/DEPLOY.md) — Railway + Cloudflare, ~30 minutes including DNS propagation.
+
+Short version:
+1. Push to GitHub
+2. Railway: import repo → add Postgres + Redis services → 3 services (`api`, `worker`, `admin`) pointing at this repo with different root directories + start commands
+3. Cloudflare: DNS for `worldcup2026.app`, `admin.worldcup2026.app`, `api.worldcup2026.app`
+4. Cloudflare WAF + bot fight mode on the admin subdomain
 
 ---
 
-## Verification (smoke test before launch)
+## API surface
 
-1. `cd api && pytest` — unit + integration tests
-2. `cd web && npx playwright test` — end-to-end signup → predict → score → points → redeem flow
-3. `cd infra && locust -f locust_pred.py --host=https://staging.worldcup2026.app` — load test (2000 concurrent)
-4. Manual: sign up two accounts, predict same match, admin enters score, verify leaderboard updates within 30s.
+OpenAPI docs at `http://localhost:8000/docs` once the API is running. Key routes:
+
+- **Auth**: `POST /auth/{signup,login,logout}`, `GET /auth/me`, `GET /auth/google/{login,callback}`
+- **Matches**: `GET /matches`, `GET /matches/upcoming`, `GET /matches/{id}`
+- **Predictions**: `POST /predictions/match/{id}`, `GET /predictions/{mine,match/{id}}`
+- **Hot takes**: `GET /hot-takes/match/{id}`, `POST /hot-takes/{id}/pick`, `GET /hot-takes/{id}/signal`, `GET /hot-takes/mine`
+- **Leaderboard**: `GET /leaderboard`, `GET /leaderboard/country/{ISO}`
+- **Profile**: `GET /profile/points-history`, `PATCH /profile`
+- **Rewards**: `GET /rewards/tiers`, `POST /rewards/redeem`, `GET /rewards/my-redemptions`
+- **Shop**: `GET /shop/products`, `GET /shop/click/{id}` (302 + log), `GET /sponsors`
+- **Share**: `POST /share/{prediction/{id},level-up,streak}`, `GET /share-cards/{filename}`
+- **Admin** (X-Admin-Token header): create/list teams, matches, hot-takes, rewards, sponsors, products, redemptions; submit scores; resolve hot takes; update redemption status; `GET /admin/stats`
+
+---
+
+## What's still pending (post-launch / nice-to-have)
+
+- **Google OAuth credentials** (currently disabled when env vars empty)
+- **Resend API key** for transactional email + pre-match reminders
+- **Real football-data.org API key** (importer is built, runs daily via Celery beat)
+- **Cloudflare R2 credentials** (share cards work locally without it)
+- **Friends leaderboard + match comments** (Phase 2 per `plan.md`)
+- **WhatsApp Business broadcasts** (opt-in captured at signup, broadcast infra deferred)
+- **Flutter mobile app** (same API)
 
 ---
 
