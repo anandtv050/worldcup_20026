@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import (
     AffiliateProduct,
@@ -23,13 +24,12 @@ from app.models import (
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
-
 
 async def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
-    if not ADMIN_TOKEN:
+    token = get_settings().ADMIN_TOKEN
+    if not token:
         raise HTTPException(status_code=503, detail="Admin not configured (set ADMIN_TOKEN env var)")
-    if x_admin_token != ADMIN_TOKEN:
+    if x_admin_token != token:
         raise HTTPException(status_code=401, detail="Invalid admin token")
 
 

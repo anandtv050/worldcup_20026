@@ -21,6 +21,26 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 r_sync = redis.from_url(REDIS_URL, decode_responses=True)
 
 
+def _redis_pipeline_safe():
+    """Return a pipeline-like context. If Redis is down, returns a no-op stub
+    so points-compute doesn't fail when Memurai/Redis isn't running locally.
+    Postgres remains the source of truth — Redis can be rebuilt with
+    rebuild_overall_leaderboard / rebuild_country_leaderboards."""
+    try:
+        r_sync.ping()
+        return r_sync.pipeline()
+    except (redis.ConnectionError, redis.TimeoutError) as e:
+        log.warning("Redis unavailable (%s) - skipping leaderboard update", e)
+
+        class _NoopPipe:
+            def zadd(self, *a, **k): return self
+            def zincrby(self, *a, **k): return self
+            def delete(self, *a, **k): return self
+            def execute(self): return []
+
+        return _NoopPipe()
+
+
 @celery_app.task(name="tasks.lock_kickoff_matches")
 def lock_kickoff_matches() -> int:
     """Flip status to 'locked' for any scheduled match whose kickoff <= now."""
@@ -183,7 +203,7 @@ def compute_points_for_match(self, match_id: int) -> dict:
             ),
             {"m": match_id},
         ).mappings().all()
-        pipe = r_sync.pipeline()
+        pipe = _redis_pipeline_safe()
         for u in affected:
             pipe.zadd("leaderboard:overall", {str(u["id"]): u["total_points"]})
             if u["country"]:
@@ -269,7 +289,7 @@ def resolve_hot_take(hot_take_id: int, resolved_value: str) -> dict:
             ),
             {"h": hot_take_id},
         ).mappings().all()
-        pipe = r_sync.pipeline()
+        pipe = _redis_pipeline_safe()
         for u in affected:
             pipe.zadd("leaderboard:overall", {str(u["id"]): u["total_points"]})
             if u["country"]:
@@ -291,7 +311,7 @@ def rebuild_country_leaderboards() -> dict:
         countries: dict[str, dict[str, int]] = {}
         for row in rows:
             countries.setdefault(row["country"], {})[str(row["id"])] = row["total_points"]
-        pipe = r_sync.pipeline()
+        pipe = _redis_pipeline_safe()
         for country, members in countries.items():
             key = f"leaderboard:country:{country}"
             pipe.delete(key)
@@ -308,7 +328,7 @@ def rebuild_overall_leaderboard() -> dict:
         rows = db.execute(
             text("SELECT id, total_points FROM users WHERE total_points > 0")
         ).mappings().all()
-        pipe = r_sync.pipeline()
+        pipe = _redis_pipeline_safe()
         pipe.delete("leaderboard:overall")
         if rows:
             pipe.zadd("leaderboard:overall", {str(r["id"]): r["total_points"] for r in rows})
