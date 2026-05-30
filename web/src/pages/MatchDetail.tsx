@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Match, ShareCard } from "../api";
-import { teamFlag } from "../lib/flags";
+import { TeamFlag } from "../components/TeamFlag";
 import { fmtCountdown, fmtTimeOnly } from "../lib/format";
 import { matchGradient } from "../lib/teamColors";
 import { useToast } from "../components/Toast";
@@ -164,8 +164,8 @@ export default function MatchDetail() {
 
 function TeamHeader({ code, name }: { code: string; name: string }) {
   return (
-    <div className="flex flex-col items-center gap-1">
-      <span className="text-5xl drop-shadow" aria-hidden>{teamFlag(code)}</span>
+    <div className="flex flex-col items-center gap-2">
+      <TeamFlag code={code} size="lg" />
       <div className="font-bold text-center text-sm">{name}</div>
     </div>
   );

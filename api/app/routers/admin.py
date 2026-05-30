@@ -399,6 +399,203 @@ async def queue_hot_takes(db: AsyncSession = Depends(get_db), limit: int = 50):
     ]
 
 
+# ===== Users (list + search) =====
+@router.get("/users", dependencies=[Depends(require_admin)])
+async def list_users(
+    db: AsyncSession = Depends(get_db),
+    q: str | None = None,
+    limit: int = 200,
+):
+    """List users for the admin user-management panel. Optional `q` for search
+    by display name / email / user_code."""
+    from sqlalchemy import or_
+    stmt = select(User).order_by(desc(User.created_at)).limit(limit)
+    if q:
+        needle = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            User.display_name.ilike(needle),
+            User.email.ilike(needle),
+            User.user_code.ilike(needle),
+        ))
+    rows = (await db.scalars(stmt)).all()
+    return [
+        {
+            "id": u.id, "email": u.email, "user_code": u.user_code,
+            "display_name": u.display_name, "country": u.country,
+            "total_points": u.total_points, "level": u.level,
+            "current_streak": u.current_streak, "best_streak": u.best_streak,
+            "created_at": u.created_at,
+            "email_verified": u.email_verified_at is not None,
+        }
+        for u in rows
+    ]
+
+
+# ===== Universal PATCH + DELETE for entities =====
+class TeamPatchIn(BaseModel):
+    code: str | None = Field(default=None, min_length=2, max_length=3)
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    flag_url: str | None = None
+    group_code: str | None = Field(default=None, max_length=1)
+
+
+@router.patch("/teams/{team_id}", dependencies=[Depends(require_admin)])
+async def update_team(team_id: int, data: TeamPatchIn, db: AsyncSession = Depends(get_db)):
+    team = await db.scalar(select(Team).where(Team.id == team_id))
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(team, k, v)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/teams/{team_id}", dependencies=[Depends(require_admin)])
+async def delete_team(team_id: int, db: AsyncSession = Depends(get_db)):
+    team = await db.scalar(select(Team).where(Team.id == team_id))
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    await db.delete(team)
+    await db.commit()
+    return {"ok": True}
+
+
+class MatchPatchIn(BaseModel):
+    home_team_id: int | None = None
+    away_team_id: int | None = None
+    venue: str | None = None
+    kickoff_utc: datetime | None = None
+    stage: str | None = None
+    status: str | None = None
+    home_score: int | None = Field(default=None, ge=0, le=20)
+    away_score: int | None = Field(default=None, ge=0, le=20)
+
+
+@router.patch("/matches/{match_id}", dependencies=[Depends(require_admin)])
+async def update_match(match_id: int, data: MatchPatchIn, db: AsyncSession = Depends(get_db)):
+    m = await db.scalar(select(Match).where(Match.id == match_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Match not found")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(m, k, v)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/matches/{match_id}", dependencies=[Depends(require_admin)])
+async def delete_match(match_id: int, db: AsyncSession = Depends(get_db)):
+    m = await db.scalar(select(Match).where(Match.id == match_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Match not found")
+    await db.delete(m)
+    await db.commit()
+    return {"ok": True}
+
+
+class RewardTierPatchIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    points_required: int | None = Field(default=None, ge=1)
+    image_url: str | None = None
+    stock: int | None = Field(default=None, ge=0)
+    type: str | None = None
+    active: bool | None = None
+
+
+@router.patch("/reward-tiers/{tier_id}", dependencies=[Depends(require_admin)])
+async def update_reward(tier_id: int, data: RewardTierPatchIn, db: AsyncSession = Depends(get_db)):
+    t = await db.scalar(select(RewardTier).where(RewardTier.id == tier_id))
+    if not t:
+        raise HTTPException(status_code=404, detail="Reward tier not found")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(t, k, v)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/reward-tiers/{tier_id}", dependencies=[Depends(require_admin)])
+async def delete_reward(tier_id: int, db: AsyncSession = Depends(get_db)):
+    t = await db.scalar(select(RewardTier).where(RewardTier.id == tier_id))
+    if not t:
+        raise HTTPException(status_code=404, detail="Reward tier not found")
+    await db.delete(t)
+    await db.commit()
+    return {"ok": True}
+
+
+class SponsorPatchIn(BaseModel):
+    name: str | None = None
+    logo_url: str | None = None
+    banner_url: str | None = None
+    target_url: str | None = None
+    slot: str | None = None
+    active_from: datetime | None = None
+    active_to: datetime | None = None
+    active: bool | None = None
+
+
+@router.patch("/sponsors/{sponsor_id}", dependencies=[Depends(require_admin)])
+async def update_sponsor(sponsor_id: int, data: SponsorPatchIn, db: AsyncSession = Depends(get_db)):
+    s = await db.scalar(select(Sponsor).where(Sponsor.id == sponsor_id))
+    if not s:
+        raise HTTPException(status_code=404, detail="Sponsor not found")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(s, k, v)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/sponsors/{sponsor_id}", dependencies=[Depends(require_admin)])
+async def delete_sponsor(sponsor_id: int, db: AsyncSession = Depends(get_db)):
+    s = await db.scalar(select(Sponsor).where(Sponsor.id == sponsor_id))
+    if not s:
+        raise HTTPException(status_code=404, detail="Sponsor not found")
+    await db.delete(s)
+    await db.commit()
+    return {"ok": True}
+
+
+class ProductPatchIn(BaseModel):
+    sponsor_id: int | None = None
+    title: str | None = None
+    image_url: str | None = None
+    price: str | None = None
+    affiliate_url: str | None = None
+    commission_pct: int | None = Field(default=None, ge=0, le=100)
+    active: bool | None = None
+
+
+@router.patch("/affiliate-products/{pid}", dependencies=[Depends(require_admin)])
+async def update_product(pid: int, data: ProductPatchIn, db: AsyncSession = Depends(get_db)):
+    p = await db.scalar(select(AffiliateProduct).where(AffiliateProduct.id == pid))
+    if not p:
+        raise HTTPException(status_code=404, detail="Product not found")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(p, k, v)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/affiliate-products/{pid}", dependencies=[Depends(require_admin)])
+async def delete_product(pid: int, db: AsyncSession = Depends(get_db)):
+    p = await db.scalar(select(AffiliateProduct).where(AffiliateProduct.id == pid))
+    if not p:
+        raise HTTPException(status_code=404, detail="Product not found")
+    await db.delete(p)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/hot-takes/{hot_take_id}", dependencies=[Depends(require_admin)])
+async def delete_hot_take(hot_take_id: int, db: AsyncSession = Depends(get_db)):
+    h = await db.scalar(select(HotTake).where(HotTake.id == hot_take_id))
+    if not h:
+        raise HTTPException(status_code=404, detail="Hot take not found")
+    await db.delete(h)
+    await db.commit()
+    return {"ok": True}
+
+
 @router.get("/stats", dependencies=[Depends(require_admin)])
 async def admin_stats(db: AsyncSession = Depends(get_db)):
     users_count = await db.scalar(select(func.count(User.id)))

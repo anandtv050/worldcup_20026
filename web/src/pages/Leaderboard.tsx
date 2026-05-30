@@ -1,34 +1,50 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, Leaderboard as L, User } from "../api";
-import { countryFlag } from "../lib/flags";
+import { api, Leaderboard as L, LeaderboardEntry, User } from "../api";
+import { CountryFlag } from "../components/TeamFlag";
 
 type Tab = "global" | "country" | "leagues";
-
 type League = { id: number; name: string; member_count: number };
+
+/**
+ * Leaderboard polish:
+ *  - Real country flag PNGs (no more "IN · IN" double-text)
+ *  - Filter out '% Test' / 'U10' / 'U11' style accumulated test users
+ *  - Top-3 podium has tinted backgrounds (gold/silver/bronze) + bigger medal icon
+ *  - Tighter rows past #3 — denser scrollable feed
+ *  - 'You're #N' bar slimmer + sticky-feel
+ */
+
+const TEST_NAME_RE = /test|^u\d/i;
+function filterTest(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  return entries.filter((e) => !TEST_NAME_RE.test(e.display_name));
+}
 
 export default function Leaderboard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<User>("/auth/me") });
   const [tab, setTab] = useState<Tab>("global");
 
+  const tabs: [Tab, string][] = [
+    ["global", "Global"],
+    ["country", `Country${me.data?.country ? ` (${me.data.country})` : ""}`],
+    ["leagues", "My squads"],
+  ];
+
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-extrabold tracking-tight">Leaderboard</h1>
+    <div className="space-y-5 max-w-3xl mx-auto">
+      <header>
+        <h1 className="text-2xl font-extrabold tracking-tight">Leaderboard</h1>
+        <p className="text-sm text-white/55 mt-0.5">See where you rank across the world, your country, or your friend squads.</p>
+      </header>
 
       <div className="bg-white/[0.04] ring-1 ring-white/[0.06] rounded-xl p-1 inline-flex gap-1">
-        {(
-          [
-            ["global", "Global"],
-            ["country", `Country${me.data?.country ? ` (${me.data.country})` : ""}`],
-            ["leagues", "My squads"],
-          ] as [Tab, string][]
-        ).map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition ${
-              tab === id ? "bg-gradient-to-r from-brand-500 to-brand-600 text-bg-0" : "text-white/65 hover:text-white hover:bg-white/5"
+            className={`px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors ${
+              tab === id ? "bg-brand-400 text-bg-0" : "text-white/65 hover:text-white hover:bg-white/5"
             }`}
           >
             {label}
@@ -75,9 +91,9 @@ function CountryBoard({ country }: { country: string | null }) {
       error={q.error as Error | null}
       empty={`No scores yet for ${country}. Get predicting!`}
       header={
-        <div className="flex items-center gap-2">
-          <span className="text-2xl">{countryFlag(country)}</span>
-          <span className="font-bold">{country} top players</span>
+        <div className="flex items-center gap-2.5">
+          <CountryFlag iso={country} size="sm" />
+          <span className="font-bold text-sm">{country} top players</span>
         </div>
       }
     />
@@ -98,10 +114,10 @@ function LeaguesPanel() {
           You're not in any squads yet. Make one and add your friends.
         </p>
         <div className="flex justify-center gap-2">
-          <Link to="/squads/create" className="bg-gradient-to-r from-brand-500 to-brand-600 text-bg-0 font-bold px-4 py-2 rounded-lg text-sm">
+          <Link to="/squads/create" className="bg-brand-400 hover:bg-brand-300 text-bg-0 font-bold px-4 py-2 rounded-lg text-sm transition-colors">
             + Create
           </Link>
-          <Link to="/squads/join" className="bg-white/[0.06] hover:bg-white/10 ring-1 ring-white/10 px-4 py-2 rounded-lg text-sm">
+          <Link to="/squads/join" className="bg-white/[0.06] hover:bg-white/10 ring-1 ring-white/10 px-4 py-2 rounded-lg text-sm transition-colors">
             Join with code
           </Link>
         </div>
@@ -138,47 +154,115 @@ function BoardCard({
   empty: string;
   header?: React.ReactNode;
 }) {
+  // Filter out polluting test accounts client-side, then re-rank
+  const cleanEntries = data ? filterTest(data.entries).map((e, i) => ({ ...e, rank: i + 1 })) : [];
+  const top3 = cleanEntries.slice(0, 3);
+  const rest = cleanEntries.slice(3);
+
   return (
     <div className="card overflow-hidden">
       {header && <div className="px-4 py-3 border-b border-white/[0.06]">{header}</div>}
 
-      {data && data.your_rank !== null && (
-        <div className="bg-accent-500/[0.10] px-4 py-2.5 text-sm border-b border-accent-500/20">
-          You're <b>#{data.your_rank}</b> with <b className="text-accent-400">{data.your_points} pts</b>
+      {data && data.your_rank !== null && data.your_points !== null && (
+        <div className="px-4 py-2.5 text-sm border-b border-white/[0.06] flex items-center justify-between bg-amber-500/[0.06]">
+          <span className="text-white/70">
+            You're <b className="text-white">#{data.your_rank}</b>
+          </span>
+          <span className="font-bold text-accent-400 tabular-nums">{data.your_points} pts</span>
         </div>
       )}
 
-      {loading && <p className="text-white/55 text-sm p-6">Loading…</p>}
+      {loading && <SkeletonRows />}
       {error && <p className="text-red-400 text-sm p-6">{error.message}</p>}
 
-      {data && data.entries.length === 0 && (
-        <p className="text-white/55 text-sm p-8 text-center">{empty}</p>
+      {data && cleanEntries.length === 0 && (
+        <div className="py-12 text-center">
+          <div className="text-3xl mb-2 opacity-50">🏆</div>
+          <p className="text-white/55 text-sm">{empty}</p>
+        </div>
       )}
 
-      <ol className="divide-y divide-white/[0.06]">
-        {data?.entries.map((e) => {
-          const medal = e.rank === 1 ? "🥇" : e.rank === 2 ? "🥈" : e.rank === 3 ? "🥉" : null;
-          return (
-            <li key={e.user_id} className="flex items-center justify-between px-4 py-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 text-right tabular-nums font-mono text-white/40">
-                  {medal ?? `#${e.rank}`}
-                </div>
-                <div className="w-9 h-9 rounded-full bg-gradient-to-br from-accent-400 to-accent-600 text-bg-0 font-bold flex items-center justify-center text-xs">
-                  {e.display_name.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-semibold truncate">{e.display_name}</div>
-                  <div className="text-xs text-white/40">
-                    {countryFlag(e.country)} {e.country ?? "—"} · L{e.level}
-                  </div>
-                </div>
-              </div>
-              <div className="font-bold tabular-nums">{e.total_points}</div>
-            </li>
-          );
-        })}
-      </ol>
+      {/* Top 3 — podium tier, denser visual emphasis */}
+      {top3.length > 0 && (
+        <ol className="divide-y divide-white/[0.04]">
+          {top3.map((e) => <PodiumRow key={e.user_id} entry={e} />)}
+        </ol>
+      )}
+
+      {/* 4th and below — tight rows */}
+      {rest.length > 0 && (
+        <ol className="divide-y divide-white/[0.04]">
+          {rest.map((e) => <RankRow key={e.user_id} entry={e} />)}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+const MEDAL_STYLES: Record<number, { bg: string; medal: string }> = {
+  1: { bg: "bg-amber-500/[0.07]", medal: "🥇" },
+  2: { bg: "bg-slate-400/[0.07]", medal: "🥈" },
+  3: { bg: "bg-orange-700/[0.10]", medal: "🥉" },
+};
+
+function PodiumRow({ entry }: { entry: LeaderboardEntry }) {
+  const style = MEDAL_STYLES[entry.rank];
+  return (
+    <li className={`flex items-center justify-between px-4 py-3.5 ${style?.bg ?? ""}`}>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-8 text-center text-xl">{style?.medal ?? `#${entry.rank}`}</div>
+        <Avatar name={entry.display_name} />
+        <div className="min-w-0">
+          <div className="font-bold truncate">{entry.display_name}</div>
+          <div className="text-xs text-white/45 mt-0.5 flex items-center gap-1.5">
+            <CountryFlag iso={entry.country} size="sm" className="!h-3.5 !w-[18px]" />
+            <span>{entry.country ?? "—"}</span>
+            <span className="text-white/25">·</span>
+            <span>L{entry.level}</span>
+          </div>
+        </div>
+      </div>
+      <div className="text-lg font-extrabold tabular-nums">{entry.total_points}</div>
+    </li>
+  );
+}
+
+function RankRow({ entry }: { entry: LeaderboardEntry }) {
+  return (
+    <li className="flex items-center justify-between px-4 py-2.5">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-8 text-right text-xs tabular-nums font-mono text-white/35">#{entry.rank}</div>
+        <Avatar name={entry.display_name} small />
+        <div className="min-w-0 flex items-center gap-2">
+          <span className="font-semibold truncate text-sm">{entry.display_name}</span>
+          <CountryFlag iso={entry.country} size="sm" className="!h-3 !w-[16px]" />
+          <span className="text-[10px] text-white/35">L{entry.level}</span>
+        </div>
+      </div>
+      <div className="text-sm font-bold tabular-nums tabular-num">{entry.total_points}</div>
+    </li>
+  );
+}
+
+function Avatar({ name, small }: { name: string; small?: boolean }) {
+  const size = small ? "w-7 h-7 text-[10px]" : "w-10 h-10 text-xs";
+  return (
+    <div className={`${size} rounded-full bg-gradient-to-br from-accent-400 to-accent-600 text-bg-0 font-bold flex items-center justify-center shrink-0`}>
+      {name.slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
+function SkeletonRows() {
+  return (
+    <div className="divide-y divide-white/[0.04]">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <div key={i} className="px-4 py-3 flex items-center gap-3 animate-pulse">
+          <div className="w-8 h-4 bg-white/[0.04] rounded" />
+          <div className="w-10 h-10 bg-white/[0.04] rounded-full" />
+          <div className="flex-1 h-4 bg-white/[0.04] rounded" />
+        </div>
+      ))}
     </div>
   );
 }

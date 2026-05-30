@@ -39,15 +39,15 @@ export function Header({ me }: { me: User | null }) {
   const isAuthPage = loc.pathname === "/login" || loc.pathname === "/signup";
 
   return (
-    <header className="sticky top-0 z-30 bg-[#050816]/80 backdrop-blur-xl border-b border-white/[0.06]">
+    <header className="sticky top-0 z-30 bg-[#070B17]/85 backdrop-blur-xl border-b border-white/[0.06]">
       <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
         <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
-          {/* Soccer-ball-ish logo: layered gradient circle with a subtle inner ring */}
-          <span className="relative inline-flex w-9 h-9 rounded-full items-center justify-center text-lg shadow-glow"
+          {/* Soccer-ball logo: conic gradient ring + dark inner disc */}
+          <span className="relative inline-flex w-9 h-9 rounded-full items-center justify-center text-lg"
                 style={{
                   background: "conic-gradient(from 210deg at 50% 50%, #06B6D4, #0E7490, #F59E0B, #06B6D4)",
                 }}>
-            <span className="absolute inset-1 rounded-full bg-[#050816] flex items-center justify-center">
+            <span className="absolute inset-1 rounded-full bg-[#070B17] flex items-center justify-center">
               <span className="text-lg" aria-hidden>⚽</span>
             </span>
           </span>
@@ -100,16 +100,20 @@ export function Header({ me }: { me: User | null }) {
                 <span className="hidden sm:inline text-xs text-white/55 tabular-nums">{me.total_points} pts</span>
               </button>
               {menuOpen && (
-                <div className="absolute right-0 mt-2 w-72 card overflow-hidden">
+                <div
+                  className="absolute right-0 mt-2 w-72 rounded-xl overflow-hidden ring-1 ring-white/10 z-50"
+                  style={{
+                    backgroundColor: "#0D1426",
+                    boxShadow: "0 20px 50px -20px rgba(0,0,0,0.7), 0 8px 24px -8px rgba(0,0,0,0.5)",
+                  }}
+                >
                   <div className="p-4 border-b border-white/[0.06]">
                     <div className="font-semibold">{me.display_name}</div>
                     <div className="text-xs text-white/50">{me.email}</div>
                     <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(me.user_code);
-                      }}
+                      onClick={() => navigator.clipboard?.writeText(me.user_code)}
                       title="Copy your code"
-                      className="mt-3 w-full bg-white/[0.04] hover:bg-white/[0.08] ring-1 ring-white/10 rounded-lg px-3 py-2 flex items-center justify-between text-left"
+                      className="mt-3 w-full bg-white/[0.05] hover:bg-white/[0.10] ring-1 ring-white/10 rounded-lg px-3 py-2 flex items-center justify-between text-left transition-colors"
                     >
                       <div>
                         <div className="text-[10px] uppercase tracking-widest text-white/45">Your code</div>
@@ -118,22 +122,22 @@ export function Header({ me }: { me: User | null }) {
                       <span className="text-xs text-white/40">copy</span>
                     </button>
                     <div className="mt-2.5 flex items-center gap-2 text-xs">
-                      <span className="bg-white/5 ring-1 ring-white/10 px-2 py-0.5 rounded font-medium">L{me.level}</span>
+                      <span className="bg-white/[0.06] ring-1 ring-white/10 px-2 py-0.5 rounded font-medium">L{me.level}</span>
                       <span className="text-accent-400 font-bold tabular-nums">{me.total_points} pts</span>
                       {me.current_streak > 0 && (
-                        <span className="text-accent-400">🔥 {me.current_streak}</span>
+                        <span className="text-amber-300">🔥 {me.current_streak}</span>
                       )}
                     </div>
                   </div>
-                  <Link to="/profile" onClick={() => setMenuOpen(false)} className="block px-4 py-2.5 text-sm hover:bg-white/[0.04]">
-                    Profile & settings
+                  <Link to="/profile" onClick={() => setMenuOpen(false)} className="block px-4 py-2.5 text-sm hover:bg-white/[0.06] transition-colors">
+                    Profile &amp; settings
                   </Link>
-                  <Link to="/squads" onClick={() => setMenuOpen(false)} className="block px-4 py-2.5 text-sm hover:bg-white/[0.04]">
+                  <Link to="/squads" onClick={() => setMenuOpen(false)} className="block px-4 py-2.5 text-sm hover:bg-white/[0.06] transition-colors">
                     My squads
                   </Link>
                   <button
                     onClick={logout}
-                    className="block w-full text-left px-4 py-2.5 text-sm hover:bg-danger-500/10 text-danger-400"
+                    className="block w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-500/10 transition-colors"
                   >
                     Log out
                   </button>
@@ -145,7 +149,7 @@ export function Header({ me }: { me: User | null }) {
               <Link to="/login" className="text-sm text-white/70 hover:text-white px-3 py-1.5">
                 Log in
               </Link>
-              <Link to="/signup" className="bg-gradient-to-r from-brand-500 to-brand-600 hover:brightness-110 text-bg-0 font-semibold px-3.5 py-1.5 rounded-lg text-sm">
+              <Link to="/signup" className="bg-brand-400 hover:bg-brand-300 text-bg-0 font-semibold px-3.5 py-1.5 rounded-lg text-sm transition-colors">
                 Sign up
               </Link>
             </div>
@@ -166,7 +170,7 @@ export function Header({ me }: { me: User | null }) {
       </div>
 
       {me && mobileOpen && (
-        <nav className="md:hidden border-t border-white/[0.06] px-4 py-2 flex flex-col gap-1">
+        <nav className="md:hidden border-t border-white/[0.06] bg-[#070B17] px-4 py-2 flex flex-col gap-1">
           {NAV.map((n) => (
             <NavLink
               key={n.to}

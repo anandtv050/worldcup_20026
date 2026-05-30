@@ -1,10 +1,39 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+/**
+ * WC 2026 Admin — full control center.
+ *
+ * Architecture:
+ *   - Sidebar nav (Overview / Matches / Teams / Hot takes / Rewards /
+ *     Redemptions / Sponsors / Products / Users / Notepad)
+ *   - Each section = list + actions (create / edit / delete) via Modal forms
+ *   - Talks to /api/admin/* with X-Admin-Token header
+ *   - Auth: single shared token from API's ADMIN_TOKEN env var
+ */
 
 const LS_KEY = "wc_admin_token";
 
+type Tab =
+  | "overview" | "matches" | "teams" | "hot_takes"
+  | "rewards" | "redemptions" | "sponsors" | "products"
+  | "users" | "notepad";
+
+const NAV: { id: Tab; label: string; icon: string }[] = [
+  { id: "overview", label: "Overview", icon: "▣" },
+  { id: "matches", label: "Matches", icon: "⚽" },
+  { id: "teams", label: "Teams", icon: "🏴" },
+  { id: "hot_takes", label: "Hot takes", icon: "🔥" },
+  { id: "rewards", label: "Rewards", icon: "🎁" },
+  { id: "redemptions", label: "Redemptions", icon: "📦" },
+  { id: "sponsors", label: "Sponsors", icon: "📣" },
+  { id: "products", label: "Products", icon: "🛍" },
+  { id: "users", label: "Users", icon: "👤" },
+  { id: "notepad", label: "Notepad", icon: "✎" },
+];
+
 export default function App() {
   const [token, setToken] = useState<string>(() => localStorage.getItem(LS_KEY) ?? "");
-  const [tab, setTab] = useState<"ops" | "setup">("ops");
+  const [tab, setTab] = useState<Tab>("overview");
   const [tokenInput, setTokenInput] = useState("");
 
   useEffect(() => { if (token) localStorage.setItem(LS_KEY, token); }, [token]);
@@ -13,11 +42,11 @@ export default function App() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100">
         <div className="bg-white rounded-xl p-8 shadow-lg w-full max-w-sm border border-slate-200">
+          <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white font-bold text-2xl flex items-center justify-center mb-4">W</div>
           <h1 className="text-2xl font-bold mb-1">WC 2026 Admin</h1>
-          <p className="text-sm text-slate-500 mb-5">Enter the admin token to continue.</p>
+          <p className="text-sm text-slate-500 mb-5">Enter admin token to continue.</p>
           <input
-            type="password"
-            placeholder="Admin token"
+            type="password" placeholder="Admin token"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") setToken(tokenInput); }}
@@ -36,82 +65,132 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="bg-white border-b border-slate-200 shadow-sm sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto p-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="font-bold text-lg">WC 2026 Admin</h1>
-            <nav className="flex gap-1 text-sm">
-              <button
-                onClick={() => setTab("ops")}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition ${tab === "ops" ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-              >
-                Operations
-              </button>
-              <button
-                onClick={() => setTab("setup")}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition ${tab === "setup" ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-              >
-                Setup
-              </button>
-            </nav>
+    <div className="min-h-screen bg-slate-50 grid grid-cols-[220px_1fr]">
+      <aside className="bg-white border-r border-slate-200 sticky top-0 h-screen p-4 flex flex-col">
+        <div className="flex items-center gap-2 mb-6">
+          <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white font-bold flex items-center justify-center">W</div>
+          <div>
+            <div className="font-bold text-sm leading-tight">WC 2026</div>
+            <div className="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">Admin</div>
           </div>
-          <button
-            onClick={() => { localStorage.removeItem(LS_KEY); setToken(""); }}
-            className="text-sm text-slate-500 hover:text-red-600"
-          >
-            Log out
-          </button>
         </div>
-      </header>
+        <nav className="flex-1 space-y-0.5">
+          {NAV.map((n) => (
+            <button
+              key={n.id}
+              onClick={() => setTab(n.id)}
+              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2.5 transition-colors ${
+                tab === n.id ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <span className="text-base w-4 text-center">{n.icon}</span>
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <button
+          onClick={() => { localStorage.removeItem(LS_KEY); setToken(""); }}
+          className="text-xs text-slate-500 hover:text-red-600 px-3 py-2 text-left"
+        >
+          Log out
+        </button>
+      </aside>
 
-      <main className="max-w-6xl mx-auto p-4 space-y-4">
-        {tab === "ops" ? <Operations token={token} /> : <Setup token={token} />}
+      <main className="p-6 sm:p-8 max-w-6xl">
+        {tab === "overview" && <OverviewPage token={token} />}
+        {tab === "matches" && <MatchesPage token={token} />}
+        {tab === "teams" && <TeamsPage token={token} />}
+        {tab === "hot_takes" && <HotTakesPage token={token} />}
+        {tab === "rewards" && <RewardsPage token={token} />}
+        {tab === "redemptions" && <RedemptionsPage token={token} />}
+        {tab === "sponsors" && <SponsorsPage token={token} />}
+        {tab === "products" && <ProductsPage token={token} />}
+        {tab === "users" && <UsersPage token={token} />}
+        {tab === "notepad" && <NotepadPage />}
       </main>
     </div>
   );
 }
 
-// ============= API helpers =============
-async function getJson<T>(token: string, path: string): Promise<T> {
-  const r = await fetch(`/api/admin${path}`, { headers: { "X-Admin-Token": token } });
-  if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
-  return r.json();
-}
-async function postJson<T>(token: string, path: string, body: unknown): Promise<T> {
+/* ============= API helpers ============= */
+async function http<T>(method: string, token: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/admin${path}`, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", "X-Admin-Token": token },
-    body: JSON.stringify(body),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
+  if (r.status === 204) return null as T;
   return r.json();
 }
+const apiGet = <T,>(token: string, path: string) => http<T>("GET", token, path);
+const apiPost = <T,>(token: string, path: string, body: unknown) => http<T>("POST", token, path, body);
+const apiPatch = <T,>(token: string, path: string, body: unknown) => http<T>("PATCH", token, path, body);
+const apiDelete = <T,>(token: string, path: string) => http<T>("DELETE", token, path);
+
 function useFetch<T>(token: string, path: string, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const reload = async () => {
-    setLoading(true); setError(null);
-    try { setData(await getJson<T>(token, path)); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    setLoading(true); setErr(null);
+    try { setData(await apiGet<T>(token, path)); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { reload(); }, [token, path, ...deps]);
-  return { data, error, loading, reload };
+  return { data, err, loading, reload };
 }
 
-function Card({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+/* ============= Generic UI ============= */
+function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
   return (
-    <section className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="font-bold text-base">{title}</h2>
-        {action}
+    <div className="flex items-end justify-between flex-wrap gap-3 mb-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+        {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
       </div>
+      {action}
+    </div>
+  );
+}
+
+function Section({ title, action, children }: { title?: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden">
+      {(title || action) && (
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+          {title && <h2 className="font-bold text-sm">{title}</h2>}
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );
+}
+
+function Button({ kind = "primary", children, ...rest }: { kind?: "primary" | "ghost" | "danger" } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  const map = {
+    primary: "bg-emerald-700 hover:bg-emerald-800 text-white",
+    ghost: "bg-slate-100 hover:bg-slate-200 text-slate-700",
+    danger: "bg-red-600 hover:bg-red-700 text-white",
+  };
+  return (
+    <button {...rest} className={`${map[kind]} font-semibold text-sm px-3 py-1.5 rounded-md disabled:opacity-50 transition-colors ${rest.className ?? ""}`}>
+      {children}
+    </button>
+  );
+}
+
+function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 ${props.className ?? ""}`} />;
+}
+function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} className={`w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 ${props.className ?? ""}`} />;
+}
+function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={`w-full border border-slate-300 px-3 py-2 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 ${props.className ?? ""}`} />;
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -121,411 +200,691 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </label>
   );
 }
-const inputCls = "w-full border border-slate-300 px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600";
 
-// ============= OPERATIONS TAB =============
-type Stats = { users: number; matches_total: number; matches_final: number; predictions: number; redemptions_pending: number };
-type MatchQueueRow = {
-  id: number; home_team: string; home_code: string; away_team: string; away_code: string;
-  kickoff_utc: string; stage: string; venue: string | null; status: string;
-};
-type Redemption = {
-  id: number; user_id: number; reward_tier_id: number; points_spent: number;
-  status: string; created_at: string;
-};
-
-function Operations({ token }: { token: string }) {
-  const stats = useFetch<Stats>(token, "/stats");
-  const matchQ = useFetch<MatchQueueRow[]>(token, "/queue/matches");
-  const redQ = useFetch<Redemption[]>(token, "/redemptions?status=pending");
-
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="space-y-4">
-      {/* Stat strip */}
-      {stats.data && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-2 md:grid-cols-5 gap-3">
-          <Stat label="Users" value={stats.data.users} />
-          <Stat label="Matches" value={stats.data.matches_total} />
-          <Stat label="Scored" value={stats.data.matches_final} />
-          <Stat label="Predictions" value={stats.data.predictions} />
-          <Stat
-            label="Pending redemptions"
-            value={stats.data.redemptions_pending}
-            highlight={stats.data.redemptions_pending > 0}
-          />
+    <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-slate-100">
+          <h2 className="font-bold">{title}</h2>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-700 text-2xl leading-none">×</button>
         </div>
-      )}
-
-      <Card
-        title={`Matches to score${matchQ.data?.length ? ` (${matchQ.data.length})` : ""}`}
-        action={<button onClick={matchQ.reload} className="text-xs text-slate-500 hover:text-slate-700">Refresh</button>}
-      >
-        {matchQ.loading && <p className="text-slate-500 text-sm">Loading…</p>}
-        {matchQ.data && matchQ.data.length === 0 && <p className="text-slate-500 text-sm">All caught up — no matches need scoring.</p>}
-        <ul className="space-y-2">
-          {matchQ.data?.map((m) => (
-            <MatchScoreRow key={m.id} match={m} token={token} onDone={() => { matchQ.reload(); stats.reload(); }} />
-          ))}
-        </ul>
-      </Card>
-
-      <Card
-        title={`Pending redemptions${redQ.data?.length ? ` (${redQ.data.length})` : ""}`}
-        action={<button onClick={redQ.reload} className="text-xs text-slate-500 hover:text-slate-700">Refresh</button>}
-      >
-        {redQ.loading && <p className="text-slate-500 text-sm">Loading…</p>}
-        {redQ.data && redQ.data.length === 0 && <p className="text-slate-500 text-sm">No pending redemptions.</p>}
-        <ul className="space-y-2">
-          {redQ.data?.map((r) => (
-            <RedemptionRow key={r.id} red={r} token={token} onDone={() => { redQ.reload(); stats.reload(); }} />
-          ))}
-        </ul>
-      </Card>
-
-      <Notepad />
+        <div className="p-5">{children}</div>
+      </div>
     </div>
   );
 }
 
-function Notepad() {
-  const [text, setText] = useState<string>(() => localStorage.getItem("wc_admin_notepad") ?? "");
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
+function ConfirmDialog({ title, onCancel, onConfirm }: { title: string; onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Modal title={title} onClose={onCancel}>
+      <p className="text-sm text-slate-600 mb-5">This action can't be undone.</p>
+      <div className="flex justify-end gap-2">
+        <Button kind="ghost" onClick={onCancel}>Cancel</Button>
+        <Button kind="danger" onClick={onConfirm}>Delete</Button>
+      </div>
+    </Modal>
+  );
+}
 
-  // Autosave with a small debounce
-  useEffect(() => {
-    const t = setTimeout(() => {
-      localStorage.setItem("wc_admin_notepad", text);
-      setSavedAt(new Date());
-    }, 400);
-    return () => clearTimeout(t);
-  }, [text]);
+/* ============= OVERVIEW ============= */
+type Stats = { users: number; matches_total: number; matches_final: number; predictions: number; redemptions_pending: number };
+type MatchQueueRow = { id: number; home_team: string; home_code: string; away_team: string; away_code: string; kickoff_utc: string; stage: string; venue: string | null; status: string };
+type Redemption = { id: number; user_id: number; reward_tier_id: number; points_spent: number; status: string; created_at: string };
+
+function OverviewPage({ token }: { token: string }) {
+  const stats = useFetch<Stats>(token, "/stats");
+  const matchQ = useFetch<MatchQueueRow[]>(token, "/queue/matches");
+  const reds = useFetch<Redemption[]>(token, "/redemptions?status=pending");
 
   return (
-    <Card
-      title="Notepad"
-      action={
-        <span className="text-xs text-slate-400">
-          {savedAt ? `Saved ${savedAt.toLocaleTimeString()}` : "Auto-saves locally"}
-        </span>
-      }
-    >
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={"Jot anything — todos, sponsor reminders, support ticket follow-ups...\n\nThis is private to your browser."}
-        rows={8}
-        className="w-full border border-slate-200 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 font-mono"
-      />
-    </Card>
+    <>
+      <PageHeader title="Overview" subtitle="Live stats and operational queues at a glance." />
+
+      {stats.data && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+          <Stat label="Users" value={stats.data.users} />
+          <Stat label="Matches" value={stats.data.matches_total} />
+          <Stat label="Scored" value={stats.data.matches_final} />
+          <Stat label="Predictions" value={stats.data.predictions} />
+          <Stat label="Pending claims" value={stats.data.redemptions_pending} highlight={stats.data.redemptions_pending > 0} />
+        </div>
+      )}
+
+      <Section title={`Matches to score (${matchQ.data?.length ?? 0})`}>
+        {matchQ.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {matchQ.data && matchQ.data.length === 0 && <p className="p-4 text-sm text-slate-500">All caught up.</p>}
+        <ul className="divide-y divide-slate-100">
+          {matchQ.data?.map((m) => (
+            <ScoreEntryRow key={m.id} match={m} token={token} onDone={() => { matchQ.reload(); stats.reload(); }} />
+          ))}
+        </ul>
+      </Section>
+
+      <Section title={`Pending redemptions (${reds.data?.length ?? 0})`}>
+        {reds.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {reds.data && reds.data.length === 0 && <p className="p-4 text-sm text-slate-500">No pending redemptions.</p>}
+        <ul className="divide-y divide-slate-100">
+          {reds.data?.map((r) => (
+            <RedemptionInlineRow key={r.id} red={r} token={token} onDone={() => { reds.reload(); stats.reload(); }} />
+          ))}
+        </ul>
+      </Section>
+    </>
   );
 }
 
 function Stat({ label, value, highlight }: { label: string; value: number; highlight?: boolean }) {
   return (
-    <div className={`rounded-lg p-3 border ${highlight ? "bg-amber-50 border-amber-300" : "bg-slate-50 border-slate-200"}`}>
-      <div className="text-xs uppercase tracking-wider text-slate-500">{label}</div>
-      <div className="text-2xl font-bold tabular-nums">{value}</div>
+    <div className={`rounded-xl p-3.5 border ${highlight ? "bg-amber-50 border-amber-300" : "bg-white border-slate-200"}`}>
+      <div className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">{label}</div>
+      <div className="text-2xl font-extrabold tabular-nums mt-0.5">{value}</div>
     </div>
   );
 }
 
-function MatchScoreRow({ match, token, onDone }: { match: MatchQueueRow; token: string; onDone: () => void }) {
+function ScoreEntryRow({ match, token, onDone }: { match: MatchQueueRow; token: string; onDone: () => void }) {
   const [h, setH] = useState<string>("");
   const [a, setA] = useState<string>("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
   async function submit() {
-    setBusy(true); setMsg(null); setErr(null);
+    setBusy(true);
     try {
-      await postJson(token, `/matches/${match.id}/score`, { home_score: Number(h), away_score: Number(a) });
-      setMsg("Submitted — points compute enqueued");
+      await apiPost(token, `/matches/${match.id}/score`, { home_score: Number(h), away_score: Number(a) });
       onDone();
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    } finally { setBusy(false); }
   }
-
-  const ready = h !== "" && a !== "" && Number(h) >= 0 && Number(a) >= 0;
-
   return (
-    <li className="border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-3 flex-wrap">
-      <div className="min-w-0 flex-1">
-        <div className="font-semibold">
-          <span className="text-slate-400 font-mono text-xs">#{match.id}</span>{" "}
-          {match.home_team} <span className="text-slate-400">vs</span> {match.away_team}
-        </div>
-        <div className="text-xs text-slate-500">
-          {new Date(match.kickoff_utc).toLocaleString()} · {match.stage}
-          {match.venue && ` · ${match.venue.split(",")[0]}`}
-        </div>
+    <li className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+      <div className="text-sm">
+        <span className="text-slate-400 font-mono">#{match.id}</span>{" "}
+        <b>{match.home_team}</b> vs <b>{match.away_team}</b>
+        <div className="text-xs text-slate-500">{new Date(match.kickoff_utc).toLocaleString()} · {match.stage}</div>
       </div>
-      <div className="flex items-center gap-2">
-        <input
-          type="number" min={0} max={20} value={h} onChange={(e) => setH(e.target.value)}
-          placeholder="H" className="w-14 text-center border border-slate-300 px-2 py-1.5 rounded"
-        />
+      <div className="flex items-center gap-1.5">
+        <Input type="number" min={0} max={20} value={h} onChange={(e) => setH(e.target.value)} className="!w-14 text-center" placeholder="H" />
         <span className="text-slate-400">–</span>
-        <input
-          type="number" min={0} max={20} value={a} onChange={(e) => setA(e.target.value)}
-          placeholder="A" className="w-14 text-center border border-slate-300 px-2 py-1.5 rounded"
-        />
-        <button
-          onClick={submit}
-          disabled={!ready || busy}
-          className="bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold px-3 py-1.5 rounded disabled:opacity-40"
-        >
-          {busy ? "…" : "Submit"}
-        </button>
+        <Input type="number" min={0} max={20} value={a} onChange={(e) => setA(e.target.value)} className="!w-14 text-center" placeholder="A" />
+        <Button onClick={submit} disabled={busy || h === "" || a === ""}>{busy ? "…" : "Save"}</Button>
       </div>
-      {msg && <div className="w-full text-xs text-emerald-700">{msg}</div>}
-      {err && <div className="w-full text-xs text-red-600">{err}</div>}
     </li>
   );
 }
 
-function RedemptionRow({ red, token, onDone }: { red: Redemption; token: string; onDone: () => void }) {
+function RedemptionInlineRow({ red, token, onDone }: { red: Redemption; token: string; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   async function update(status: "fulfilled" | "rejected") {
+    setBusy(true);
+    try { await apiPost(token, `/redemptions/${red.id}/update`, { status, admin_notes: status === "fulfilled" ? "Fulfilled" : "Rejected" }); onDone(); }
+    finally { setBusy(false); }
+  }
+  return (
+    <li className="px-4 py-3 flex items-center justify-between gap-3">
+      <div className="text-sm">
+        <span className="text-slate-400 font-mono">#{red.id}</span> user {red.user_id} · tier {red.reward_tier_id}
+        <div className="text-xs text-slate-500">{red.points_spent} pts · {new Date(red.created_at).toLocaleDateString()}</div>
+      </div>
+      <div className="flex gap-1.5">
+        <Button kind="primary" onClick={() => update("fulfilled")} disabled={busy}>Fulfil</Button>
+        <Button kind="danger" onClick={() => update("rejected")} disabled={busy}>Reject</Button>
+      </div>
+    </li>
+  );
+}
+
+/* ============= TEAMS ============= */
+type Team = { id: number; code: string; name: string; group_code: string | null; flag_url: string | null };
+function TeamsPage({ token }: { token: string }) {
+  const list = useFetch<Team[]>(token, "/teams");
+  const [editing, setEditing] = useState<Team | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Team | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Teams" subtitle={`${list.data?.length ?? 0} teams in the database.`} action={<Button onClick={() => setCreating(true)}>+ Add team</Button>} />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No teams yet.</p>}
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">Code</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Group</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((t) => (
+              <tr key={t.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-mono font-bold">{t.code}</td>
+                <td className="px-4 py-2">{t.name}</td>
+                <td className="px-4 py-2 text-slate-500">{t.group_code ?? "—"}</td>
+                <td className="px-4 py-2 text-right space-x-1">
+                  <Button kind="ghost" onClick={() => setEditing(t)}>Edit</Button>
+                  <Button kind="danger" onClick={() => setDeleting(t)}>Delete</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+
+      {creating && <TeamForm token={token} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); list.reload(); }} />}
+      {editing && <TeamForm token={token} existing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {deleting && <ConfirmDialog title={`Delete ${deleting.name}?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/teams/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function TeamForm({ token, existing, onClose, onSaved }: { token: string; existing?: Team; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ code: existing?.code ?? "", name: existing?.name ?? "", group_code: existing?.group_code ?? "", flag_url: existing?.flag_url ?? "" });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
     setBusy(true); setErr(null);
     try {
-      await postJson(token, `/redemptions/${red.id}/update`, {
-        status,
-        admin_notes: status === "fulfilled" ? "Marked fulfilled by admin" : "Rejected by admin",
-      });
-      onDone();
+      const payload = { ...f, group_code: f.group_code || null, flag_url: f.flag_url || null };
+      if (existing) await apiPatch(token, `/teams/${existing.id}`, payload);
+      else await apiPost(token, "/teams", payload);
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={existing ? `Edit ${existing.name}` : "Add team"} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Code (3 letters)"><Input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} maxLength={3} /></Field>
+          <Field label="Group (A-L)"><Input value={f.group_code} onChange={(e) => setF({ ...f, group_code: e.target.value.toUpperCase().slice(0, 1) })} maxLength={1} /></Field>
+        </div>
+        <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Flag URL (optional)"><Input value={f.flag_url} onChange={(e) => setF({ ...f, flag_url: e.target.value })} /></Field>
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !f.code || !f.name}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ============= MATCHES ============= */
+type AdminMatch = { id: number; home_team_id: number; away_team_id: number; kickoff_utc: string; status: string; home_score: number | null; away_score: number | null; stage: string; venue: string | null };
+function MatchesPage({ token }: { token: string }) {
+  const list = useFetch<AdminMatch[]>(token, "/matches");
+  const teams = useFetch<Team[]>(token, "/teams");
+  const teamMap = useMemo(() => new Map((teams.data ?? []).map((t) => [t.id, t])), [teams.data]);
+  const [editing, setEditing] = useState<AdminMatch | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<AdminMatch | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Matches" subtitle={`${list.data?.length ?? 0} fixtures.`} action={<Button onClick={() => setCreating(true)} disabled={!teams.data}>+ Add fixture</Button>} />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Fixture</th><th className="px-4 py-2">Kickoff</th><th className="px-4 py-2">Stage</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Score</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((m) => {
+              const h = teamMap.get(m.home_team_id);
+              const a = teamMap.get(m.away_team_id);
+              return (
+                <tr key={m.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2 font-mono text-slate-400 text-xs">{m.id}</td>
+                  <td className="px-4 py-2 font-semibold">{h?.name ?? "?"} vs {a?.name ?? "?"}</td>
+                  <td className="px-4 py-2 text-xs text-slate-500">{new Date(m.kickoff_utc).toLocaleString()}</td>
+                  <td className="px-4 py-2 text-xs">{m.stage}</td>
+                  <td className="px-4 py-2"><StatusPill status={m.status} /></td>
+                  <td className="px-4 py-2 tabular-nums">{m.home_score !== null ? `${m.home_score} – ${m.away_score}` : "—"}</td>
+                  <td className="px-4 py-2 text-right space-x-1">
+                    <Button kind="ghost" onClick={() => setEditing(m)}>Edit</Button>
+                    <Button kind="danger" onClick={() => setDeleting(m)}>Delete</Button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Section>
+
+      {creating && teams.data && <MatchForm token={token} teams={teams.data} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); list.reload(); }} />}
+      {editing && teams.data && <MatchForm token={token} teams={teams.data} existing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {deleting && <ConfirmDialog title={`Delete match #${deleting.id}?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/matches/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const cls = {
+    scheduled: "bg-emerald-100 text-emerald-800",
+    live: "bg-red-100 text-red-800",
+    locked: "bg-amber-100 text-amber-800",
+    final: "bg-slate-200 text-slate-700",
+  }[status] ?? "bg-slate-200 text-slate-700";
+  return <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${cls}`}>{status}</span>;
+}
+
+function MatchForm({ token, teams, existing, onClose, onSaved }: { token: string; teams: Team[]; existing?: AdminMatch; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    home_team_id: existing?.home_team_id ?? 0,
+    away_team_id: existing?.away_team_id ?? 0,
+    venue: existing?.venue ?? "",
+    kickoff_utc: existing ? new Date(existing.kickoff_utc).toISOString().slice(0, 16) : "",
+    stage: existing?.stage ?? "group",
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      const payload = { home_team_id: +f.home_team_id, away_team_id: +f.away_team_id, venue: f.venue || null, kickoff_utc: new Date(f.kickoff_utc).toISOString(), stage: f.stage };
+      if (existing) await apiPatch(token, `/matches/${existing.id}`, payload);
+      else await apiPost(token, "/matches", payload);
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={existing ? `Edit match #${existing.id}` : "Add fixture"} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Home team"><Select value={f.home_team_id} onChange={(e) => setF({ ...f, home_team_id: +e.target.value })}><option value={0}>—</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.code} — {t.name}</option>)}</Select></Field>
+          <Field label="Away team"><Select value={f.away_team_id} onChange={(e) => setF({ ...f, away_team_id: +e.target.value })}><option value={0}>—</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.code} — {t.name}</option>)}</Select></Field>
+        </div>
+        <Field label="Venue"><Input value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Kickoff"><Input type="datetime-local" value={f.kickoff_utc} onChange={(e) => setF({ ...f, kickoff_utc: e.target.value })} /></Field>
+          <Field label="Stage"><Select value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })}><option value="group">Group</option><option value="r16">Round of 16</option><option value="qf">QF</option><option value="sf">SF</option><option value="final">Final</option></Select></Field>
+        </div>
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !f.home_team_id || !f.away_team_id || !f.kickoff_utc}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ============= HOT TAKES ============= */
+type HotTake = { id: number; match_id: number; prompt_text: string; points_if_correct: number; opens_at_utc: string; closes_at_utc: string; resolved_value: string | null; resolved_at: string | null };
+function HotTakesPage({ token }: { token: string }) {
+  const list = useFetch<HotTake[]>(token, "/hot-takes");
+  const [deleting, setDeleting] = useState<HotTake | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Hot takes" subtitle="Legacy admin-defined yes/no calls. User-typed takes live in the user app." />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No hot takes.</p>}
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Match</th><th className="px-4 py-2">Prompt</th><th className="px-4 py-2">Pts</th><th className="px-4 py-2">Resolved</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((h) => (
+              <tr key={h.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-mono text-slate-400 text-xs">{h.id}</td>
+                <td className="px-4 py-2 text-slate-500">match {h.match_id}</td>
+                <td className="px-4 py-2">{h.prompt_text}</td>
+                <td className="px-4 py-2 tabular-nums">+{h.points_if_correct}</td>
+                <td className="px-4 py-2 text-xs">{h.resolved_value ?? <span className="text-slate-400">open</span>}</td>
+                <td className="px-4 py-2 text-right">
+                  <Button kind="danger" onClick={() => setDeleting(h)}>Delete</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      {deleting && <ConfirmDialog title={`Delete hot take #${deleting.id}?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/hot-takes/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+/* ============= REWARDS ============= */
+type Reward = { id: number; name: string; description: string | null; points_required: number; image_url: string | null; stock: number; type: string; active: boolean };
+function RewardsPage({ token }: { token: string }) {
+  const list = useFetch<Reward[]>(token, "/reward-tiers");
+  const [editing, setEditing] = useState<Reward | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Reward | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Reward tiers" subtitle={`${list.data?.length ?? 0} tiers configured.`} action={<Button onClick={() => setCreating(true)}>+ Add reward</Button>} />
+      <Section>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">Name</th><th className="px-4 py-2">Type</th><th className="px-4 py-2">Cost</th><th className="px-4 py-2">Stock</th><th className="px-4 py-2">Active</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((r) => (
+              <tr key={r.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-semibold">{r.name}</td>
+                <td className="px-4 py-2 text-xs uppercase tracking-wider text-slate-500">{r.type}</td>
+                <td className="px-4 py-2 tabular-nums font-bold">{r.points_required} pts</td>
+                <td className="px-4 py-2 tabular-nums">{r.stock}</td>
+                <td className="px-4 py-2">{r.active ? <span className="text-emerald-700">yes</span> : <span className="text-slate-400">no</span>}</td>
+                <td className="px-4 py-2 text-right space-x-1">
+                  <Button kind="ghost" onClick={() => setEditing(r)}>Edit</Button>
+                  <Button kind="danger" onClick={() => setDeleting(r)}>Delete</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      {creating && <RewardForm token={token} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); list.reload(); }} />}
+      {editing && <RewardForm token={token} existing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {deleting && <ConfirmDialog title={`Delete "${deleting.name}"?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/reward-tiers/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function RewardForm({ token, existing, onClose, onSaved }: { token: string; existing?: Reward; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    name: existing?.name ?? "",
+    description: existing?.description ?? "",
+    points_required: existing?.points_required ?? 100,
+    stock: existing?.stock ?? 10,
+    type: existing?.type ?? "voucher",
+    image_url: existing?.image_url ?? "",
+    active: existing?.active ?? true,
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      const payload = { ...f, description: f.description || null, image_url: f.image_url || null };
+      if (existing) await apiPatch(token, `/reward-tiers/${existing.id}`, payload);
+      else await apiPost(token, "/reward-tiers", payload);
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={existing ? `Edit ${existing.name}` : "Add reward tier"} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Description"><Textarea value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} rows={2} /></Field>
+        <Field label="Image URL"><Input value={f.image_url} onChange={(e) => setF({ ...f, image_url: e.target.value })} /></Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Points"><Input type="number" min={1} value={f.points_required} onChange={(e) => setF({ ...f, points_required: +e.target.value })} /></Field>
+          <Field label="Stock"><Input type="number" min={0} value={f.stock} onChange={(e) => setF({ ...f, stock: +e.target.value })} /></Field>
+          <Field label="Type"><Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option>voucher</option><option>jersey</option><option>turf_slot</option></Select></Field>
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Active</label>
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !f.name}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ============= REDEMPTIONS ============= */
+function RedemptionsPage({ token }: { token: string }) {
+  const [filter, setFilter] = useState<"pending" | "fulfilled" | "rejected" | "all">("pending");
+  const list = useFetch<Redemption[]>(token, filter === "all" ? "/redemptions" : `/redemptions?status=${filter}`, [filter]);
+
+  return (
+    <>
+      <PageHeader
+        title="Redemptions"
+        subtitle="User claims awaiting processing."
+        action={
+          <div className="flex gap-1 text-xs">
+            {(["pending", "fulfilled", "rejected", "all"] as const).map((k) => (
+              <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded font-semibold transition-colors ${filter === k ? "bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-700"}`}>{k}</button>
+            ))}
+          </div>
+        }
+      />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No matching redemptions.</p>}
+        <ul className="divide-y divide-slate-100">
+          {list.data?.map((r) => <RedemptionInlineRow key={r.id} red={r} token={token} onDone={list.reload} />)}
+        </ul>
+      </Section>
+    </>
+  );
+}
+
+/* ============= SPONSORS ============= */
+type Sponsor = { id: number; name: string; slot: string; banner_url: string | null; target_url: string; active: boolean };
+function SponsorsPage({ token }: { token: string }) {
+  const list = useFetch<Sponsor[]>(token, "/sponsors");
+  const [editing, setEditing] = useState<Sponsor | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Sponsor | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Sponsors" subtitle="Banner placements on home / match / leaderboard." action={<Button onClick={() => setCreating(true)}>+ Add sponsor</Button>} />
+      <Section>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">Name</th><th className="px-4 py-2">Slot</th><th className="px-4 py-2">Target</th><th className="px-4 py-2">Active</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((s) => (
+              <tr key={s.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-semibold">{s.name}</td>
+                <td className="px-4 py-2 text-xs uppercase">{s.slot}</td>
+                <td className="px-4 py-2 text-xs text-slate-500 truncate max-w-xs">{s.target_url}</td>
+                <td className="px-4 py-2">{s.active ? <span className="text-emerald-700">yes</span> : <span className="text-slate-400">no</span>}</td>
+                <td className="px-4 py-2 text-right space-x-1">
+                  <Button kind="ghost" onClick={() => setEditing(s)}>Edit</Button>
+                  <Button kind="danger" onClick={() => setDeleting(s)}>Delete</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      {creating && <SponsorForm token={token} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); list.reload(); }} />}
+      {editing && <SponsorForm token={token} existing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {deleting && <ConfirmDialog title={`Delete ${deleting.name}?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/sponsors/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function SponsorForm({ token, existing, onClose, onSaved }: { token: string; existing?: Sponsor; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    name: existing?.name ?? "",
+    banner_url: existing?.banner_url ?? "",
+    target_url: existing?.target_url ?? "",
+    slot: existing?.slot ?? "home",
+    active: existing?.active ?? true,
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setErr(null);
+    try {
+      const payload = { ...f, banner_url: f.banner_url || null };
+      if (existing) await apiPatch(token, `/sponsors/${existing.id}`, payload);
+      else await apiPost(token, "/sponsors", payload);
+      onSaved();
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
   return (
-    <li className="border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-3">
-      <div>
-        <div className="font-semibold">
-          <span className="text-slate-400 font-mono text-xs">#{red.id}</span>{" "}
-          user {red.user_id} · tier {red.reward_tier_id}
+    <Modal title={existing ? `Edit ${existing.name}` : "Add sponsor"} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Banner URL"><Input value={f.banner_url} onChange={(e) => setF({ ...f, banner_url: e.target.value })} /></Field>
+        <Field label="Target URL"><Input value={f.target_url} onChange={(e) => setF({ ...f, target_url: e.target.value })} /></Field>
+        <Field label="Slot"><Select value={f.slot} onChange={(e) => setF({ ...f, slot: e.target.value })}><option value="home">home</option><option value="match">match</option><option value="leaderboard">leaderboard</option></Select></Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Active</label>
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !f.name || !f.target_url}>{busy ? "Saving…" : "Save"}</Button>
         </div>
-        <div className="text-xs text-slate-500">{red.points_spent} pts · {new Date(red.created_at).toLocaleString()}</div>
       </div>
-      <div className="flex gap-2">
-        <button onClick={() => update("fulfilled")} disabled={busy}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded disabled:opacity-50">
-          Fulfil
-        </button>
-        <button onClick={() => update("rejected")} disabled={busy}
-                className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1.5 rounded disabled:opacity-50">
-          Reject
-        </button>
-      </div>
-      {err && <div className="w-full text-xs text-red-600">{err}</div>}
-    </li>
+    </Modal>
   );
 }
 
-// ============= SETUP TAB =============
-function Setup({ token }: { token: string }) {
+/* ============= PRODUCTS ============= */
+type Product = { id: number; title: string; image_url: string | null; price: string | null; affiliate_url: string; commission_pct: number; active: boolean };
+function ProductsPage({ token }: { token: string }) {
+  const list = useFetch<Product[]>(token, "/affiliate-products");
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<Product | null>(null);
+
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
-        These forms are for one-time setup before the tournament. Daily score entry and hot-take resolution happen automatically on the Operations tab.
-      </p>
-      <Accordion title="Add team">
-        <TeamForm token={token} />
-      </Accordion>
-      <Accordion title="Add match (fixture)">
-        <MatchForm token={token} />
-      </Accordion>
-      <Accordion title="Add reward tier">
-        <RewardForm token={token} />
-      </Accordion>
-      <Accordion title="Add sponsor banner">
-        <SponsorForm token={token} />
-      </Accordion>
-      <Accordion title="Add affiliate product">
-        <ProductForm token={token} />
-      </Accordion>
-    </div>
+    <>
+      <PageHeader title="Affiliate products" subtitle="Items shown in the user-facing Shop." action={<Button onClick={() => setCreating(true)}>+ Add product</Button>} />
+      <Section>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">Title</th><th className="px-4 py-2">Price</th><th className="px-4 py-2">Commission</th><th className="px-4 py-2">Active</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((p) => (
+              <tr key={p.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-semibold">{p.title}</td>
+                <td className="px-4 py-2">{p.price ?? <span className="text-slate-400">—</span>}</td>
+                <td className="px-4 py-2 tabular-nums">{p.commission_pct}%</td>
+                <td className="px-4 py-2">{p.active ? <span className="text-emerald-700">yes</span> : <span className="text-slate-400">no</span>}</td>
+                <td className="px-4 py-2 text-right space-x-1">
+                  <Button kind="ghost" onClick={() => setEditing(p)}>Edit</Button>
+                  <Button kind="danger" onClick={() => setDeleting(p)}>Delete</Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      {creating && <ProductForm token={token} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); list.reload(); }} />}
+      {editing && <ProductForm token={token} existing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {deleting && <ConfirmDialog title={`Delete "${deleting.title}"?`} onCancel={() => setDeleting(null)} onConfirm={async () => { await apiDelete(token, `/affiliate-products/${deleting.id}`); setDeleting(null); list.reload(); }} />}
+    </>
   );
 }
 
-function Accordion({ title, children }: { title: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="bg-white border border-slate-200 rounded-xl shadow-sm">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="w-full px-5 py-3 text-left flex items-center justify-between hover:bg-slate-50"
-      >
-        <span className="font-semibold">{title}</span>
-        <span className="text-slate-400 text-sm">{open ? "−" : "+"}</span>
-      </button>
-      {open && <div className="px-5 pb-5 pt-1 border-t border-slate-100">{children}</div>}
-    </section>
-  );
-}
-
-function useFormSubmit<T>(handler: (form: T) => Promise<unknown>) {
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const submit = async (form: T) => {
-    setResult(null); setError(null); setPending(true);
+function ProductForm({ token, existing, onClose, onSaved }: { token: string; existing?: Product; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    title: existing?.title ?? "",
+    image_url: existing?.image_url ?? "",
+    price: existing?.price ?? "",
+    affiliate_url: existing?.affiliate_url ?? "",
+    commission_pct: existing?.commission_pct ?? 8,
+    active: existing?.active ?? true,
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setErr(null);
     try {
-      const r = await handler(form);
-      setResult(`OK · ${JSON.stringify(r)}`);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setPending(false); }
-  };
-  return { submit, result, error, pending };
-}
-function Alert({ kind, children }: { kind: "ok" | "err"; children: React.ReactNode }) {
-  const cls = kind === "ok" ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-red-50 text-red-800 border-red-200";
-  return <div className={`text-sm rounded-lg px-3 py-2 border ${cls} mt-3`}>{children}</div>;
-}
-
-type Team = { id: number; code: string; name: string; group_code: string | null };
-
-function TeamForm({ token }: { token: string }) {
-  const [f, setF] = useState({ code: "", name: "", group_code: "", flag_url: "" });
-  const { submit, result, error, pending } = useFormSubmit((form: typeof f) =>
-    postJson(token, "/teams", { ...form, flag_url: form.flag_url || null, group_code: form.group_code || null })
-  );
+      const payload = { ...f, image_url: f.image_url || null, price: f.price || null };
+      if (existing) await apiPatch(token, `/affiliate-products/${existing.id}`, payload);
+      else await apiPost(token, "/affiliate-products", payload);
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Code (3 letters)"><input className={inputCls} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} maxLength={3} /></Field>
-        <Field label="Group (A-L)"><input className={inputCls} value={f.group_code} onChange={(e) => setF({ ...f, group_code: e.target.value.toUpperCase().slice(0, 1) })} maxLength={1} /></Field>
+    <Modal title={existing ? `Edit ${existing.title}` : "Add product"} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Title"><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+        <Field label="Image URL"><Input value={f.image_url} onChange={(e) => setF({ ...f, image_url: e.target.value })} /></Field>
+        <Field label="Affiliate URL"><Input value={f.affiliate_url} onChange={(e) => setF({ ...f, affiliate_url: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Price"><Input value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="Rs 999" /></Field>
+          <Field label="Commission %"><Input type="number" min={0} max={100} value={f.commission_pct} onChange={(e) => setF({ ...f, commission_pct: +e.target.value })} /></Field>
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />Active</label>
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={busy || !f.title || !f.affiliate_url}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
       </div>
-      <Field label="Name"><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Flag URL (optional)"><input className={inputCls} value={f.flag_url} onChange={(e) => setF({ ...f, flag_url: e.target.value })} /></Field>
-      <button onClick={() => submit(f)} disabled={pending || !f.code || !f.name}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
-        Create team
-      </button>
-      {result && <Alert kind="ok">{result}</Alert>}
-      {error && <Alert kind="err">{error}</Alert>}
-    </div>
+    </Modal>
   );
 }
 
-function MatchForm({ token }: { token: string }) {
-  const teams = useFetch<Team[]>(token, "/teams");
-  const [f, setF] = useState({ home_team_id: 0, away_team_id: 0, venue: "", kickoff_utc: "", stage: "group" });
-  const { submit, result, error, pending } = useFormSubmit((form: typeof f) =>
-    postJson(token, "/matches", {
-      home_team_id: Number(form.home_team_id), away_team_id: Number(form.away_team_id),
-      venue: form.venue || null, kickoff_utc: new Date(form.kickoff_utc).toISOString(), stage: form.stage,
-    })
-  );
+/* ============= USERS ============= */
+type AdminUser = { id: number; email: string; user_code: string; display_name: string; country: string | null; total_points: number; level: number; current_streak: number; best_streak: number; created_at: string; email_verified: boolean };
+function UsersPage({ token }: { token: string }) {
+  const [q, setQ] = useState("");
+  const [debounced, setDebounced] = useState("");
+  useEffect(() => { const t = setTimeout(() => setDebounced(q), 250); return () => clearTimeout(t); }, [q]);
+  const path = debounced.length >= 2 ? `/users?q=${encodeURIComponent(debounced)}` : "/users";
+  const list = useFetch<AdminUser[]>(token, path, [debounced]);
+
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Home team">
-          <select className={inputCls} value={f.home_team_id} onChange={(e) => setF({ ...f, home_team_id: +e.target.value })}>
-            <option value={0}>—</option>
-            {teams.data?.map((t) => <option key={t.id} value={t.id}>{t.code} — {t.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Away team">
-          <select className={inputCls} value={f.away_team_id} onChange={(e) => setF({ ...f, away_team_id: +e.target.value })}>
-            <option value={0}>—</option>
-            {teams.data?.map((t) => <option key={t.id} value={t.id}>{t.code} — {t.name}</option>)}
-          </select>
-        </Field>
-      </div>
-      <Field label="Venue"><input className={inputCls} value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Kickoff"><input type="datetime-local" className={inputCls} value={f.kickoff_utc} onChange={(e) => setF({ ...f, kickoff_utc: e.target.value })} /></Field>
-        <Field label="Stage">
-          <select className={inputCls} value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })}>
-            <option value="group">Group</option><option value="r16">Round of 16</option><option value="qf">Quarter-final</option><option value="sf">Semi-final</option><option value="final">Final</option>
-          </select>
-        </Field>
-      </div>
-      <button onClick={() => submit(f)} disabled={pending || !f.home_team_id || !f.away_team_id || !f.kickoff_utc}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
-        Create match
-      </button>
-      {result && <Alert kind="ok">{result}</Alert>}
-      {error && <Alert kind="err">{error}</Alert>}
-    </div>
+    <>
+      <PageHeader title="Users" subtitle={`${list.data?.length ?? 0} users.`} />
+      <Section action={<Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name / email / code…" className="!w-72" />}>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No users found.</p>}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[800px]">
+            <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+              <tr><th className="px-4 py-2">#</th><th className="px-4 py-2">Name</th><th className="px-4 py-2">Email</th><th className="px-4 py-2">Code</th><th className="px-4 py-2">Country</th><th className="px-4 py-2">Points</th><th className="px-4 py-2">Level</th><th className="px-4 py-2">Streak</th><th className="px-4 py-2">Joined</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {list.data?.map((u) => (
+                <tr key={u.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-2 font-mono text-slate-400 text-xs">{u.id}</td>
+                  <td className="px-4 py-2 font-semibold">{u.display_name}</td>
+                  <td className="px-4 py-2 text-xs text-slate-500">{u.email}</td>
+                  <td className="px-4 py-2 font-mono text-xs tracking-wider text-emerald-700">{u.user_code}</td>
+                  <td className="px-4 py-2">{u.country ?? "—"}</td>
+                  <td className="px-4 py-2 tabular-nums font-bold">{u.total_points}</td>
+                  <td className="px-4 py-2">L{u.level}</td>
+                  <td className="px-4 py-2 text-xs">{u.current_streak}<span className="text-slate-400"> · best {u.best_streak}</span></td>
+                  <td className="px-4 py-2 text-xs text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </>
   );
 }
 
-function RewardForm({ token }: { token: string }) {
-  const [f, setF] = useState({ name: "", description: "", points_required: 100, image_url: "", stock: 10, type: "voucher" });
-  const { submit, result, error, pending } = useFormSubmit((form: typeof f) =>
-    postJson(token, "/reward-tiers", { ...form, description: form.description || null, image_url: form.image_url || null })
-  );
+/* ============= NOTEPAD ============= */
+function NotepadPage() {
+  const [text, setText] = useState<string>(() => localStorage.getItem("wc_admin_notepad") ?? "");
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => { localStorage.setItem("wc_admin_notepad", text); setSavedAt(new Date()); }, 400);
+    return () => clearTimeout(t);
+  }, [text]);
   return (
-    <div className="space-y-3">
-      <Field label="Name"><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Description"><textarea className={inputCls} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} rows={2} /></Field>
-      <Field label="Image URL"><input className={inputCls} value={f.image_url} onChange={(e) => setF({ ...f, image_url: e.target.value })} /></Field>
-      <div className="grid grid-cols-3 gap-3">
-        <Field label="Points req"><input type="number" className={inputCls} value={f.points_required} onChange={(e) => setF({ ...f, points_required: +e.target.value })} /></Field>
-        <Field label="Stock"><input type="number" className={inputCls} value={f.stock} onChange={(e) => setF({ ...f, stock: +e.target.value })} /></Field>
-        <Field label="Type">
-          <select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
-            <option>voucher</option><option>jersey</option><option>turf_slot</option>
-          </select>
-        </Field>
-      </div>
-      <button onClick={() => submit(f)} disabled={pending || !f.name}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
-        Create reward
-      </button>
-      {result && <Alert kind="ok">{result}</Alert>}
-      {error && <Alert kind="err">{error}</Alert>}
-    </div>
-  );
-}
-
-function SponsorForm({ token }: { token: string }) {
-  const [f, setF] = useState({ name: "", banner_url: "", target_url: "", slot: "home" });
-  const { submit, result, error, pending } = useFormSubmit((form: typeof f) =>
-    postJson(token, "/sponsors", { ...form, banner_url: form.banner_url || null })
-  );
-  return (
-    <div className="space-y-3">
-      <Field label="Name"><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Banner URL"><input className={inputCls} value={f.banner_url} onChange={(e) => setF({ ...f, banner_url: e.target.value })} /></Field>
-      <Field label="Target URL"><input className={inputCls} value={f.target_url} onChange={(e) => setF({ ...f, target_url: e.target.value })} /></Field>
-      <Field label="Slot">
-        <select className={inputCls} value={f.slot} onChange={(e) => setF({ ...f, slot: e.target.value })}>
-          <option value="home">home</option><option value="match">match</option><option value="leaderboard">leaderboard</option>
-        </select>
-      </Field>
-      <button onClick={() => submit(f)} disabled={pending || !f.name || !f.target_url}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
-        Create sponsor
-      </button>
-      {result && <Alert kind="ok">{result}</Alert>}
-      {error && <Alert kind="err">{error}</Alert>}
-    </div>
-  );
-}
-
-function ProductForm({ token }: { token: string }) {
-  const [f, setF] = useState({ title: "", image_url: "", price: "", affiliate_url: "", commission_pct: 0, sponsor_id: 0 });
-  const { submit, result, error, pending } = useFormSubmit((form: typeof f) =>
-    postJson(token, "/affiliate-products", { ...form, image_url: form.image_url || null, price: form.price || null, sponsor_id: form.sponsor_id || null })
-  );
-  return (
-    <div className="space-y-3">
-      <Field label="Title"><input className={inputCls} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-      <Field label="Image URL"><input className={inputCls} value={f.image_url} onChange={(e) => setF({ ...f, image_url: e.target.value })} /></Field>
-      <Field label="Affiliate URL"><input className={inputCls} value={f.affiliate_url} onChange={(e) => setF({ ...f, affiliate_url: e.target.value })} /></Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Price"><input className={inputCls} value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="Rs 999" /></Field>
-        <Field label="Commission %"><input type="number" className={inputCls} value={f.commission_pct} onChange={(e) => setF({ ...f, commission_pct: +e.target.value })} /></Field>
-      </div>
-      <button onClick={() => submit(f)} disabled={pending || !f.title || !f.affiliate_url}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50">
-        Create product
-      </button>
-      {result && <Alert kind="ok">{result}</Alert>}
-      {error && <Alert kind="err">{error}</Alert>}
-    </div>
+    <>
+      <PageHeader title="Notepad" subtitle="Private scratch space — saved in your browser." />
+      <Section action={<span className="text-xs text-slate-400">{savedAt ? `Saved ${savedAt.toLocaleTimeString()}` : "Auto-saves locally"}</span>}>
+        <div className="p-4">
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={16}
+            placeholder={"Sponsor follow-ups, support tickets, todos…\nNothing here leaves your browser."}
+            className="font-mono"
+          />
+        </div>
+      </Section>
+    </>
   );
 }

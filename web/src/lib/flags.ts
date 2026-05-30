@@ -60,3 +60,22 @@ export function countryFlag(countryIso: string | null | undefined): string {
   if (!countryIso) return "🌍";
   return isoToEmoji(countryIso) || "🌍";
 }
+
+/**
+ * Real flag PNG URL from flagcdn.com — used by <TeamFlag /> so Windows users
+ * actually see flags (Windows emoji font doesn't render regional-indicator
+ * pairs as flags, it shows letter codes instead).
+ *
+ * `code` is a FIFA 3-letter team code; we map it via FIFA_TO_ISO, then drop the
+ * country slug into flagcdn's h{height} path.
+ */
+export function teamFlagUrl(code: string, h: 40 | 60 | 80 | 120 | 240 = 80): string {
+  if (!code) return "";
+  const iso = FIFA_TO_ISO[code.toUpperCase()] ?? code.toLowerCase();
+  return `https://flagcdn.com/h${h}/${iso.toLowerCase()}.png`;
+}
+
+export function countryFlagUrl(countryIso: string | null | undefined, h: 40 | 60 | 80 | 120 | 240 = 40): string {
+  if (!countryIso) return "";
+  return `https://flagcdn.com/h${h}/${countryIso.toLowerCase()}.png`;
+}

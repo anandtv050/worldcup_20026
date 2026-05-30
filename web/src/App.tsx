@@ -40,6 +40,15 @@ export default function App() {
     );
   }
 
+  // Auth pages get the full screen — no Header, no max-width, no footer
+  if (PUBLIC_PATHS.has(loc.pathname)) {
+    return (
+      <div className="min-h-screen">
+        <Outlet />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header me={me ?? null} />
