@@ -1,0 +1,3 @@
+web: cd api && alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+worker: cd worker && celery -A celery_app worker --loglevel=info --concurrency=4
+beat: cd worker && celery -A celery_app beat --loglevel=info
