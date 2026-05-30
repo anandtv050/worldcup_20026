@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, Match } from "../api";
+import { SponsorBanner } from "../components/SponsorBanner";
 
 function fmtLocal(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -43,6 +44,7 @@ export default function Matches() {
 
   return (
     <div className="space-y-3">
+      <SponsorBanner slot="home" />
       <h1 className="text-2xl font-bold">All Matches</h1>
       {data.map((m) => (
         <Link

@@ -1,11 +1,17 @@
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, User } from "./api";
+import { Header } from "./components/Header";
+import { useLevelUpDetector } from "./components/Toast";
+
+const PUBLIC_PATHS = new Set(["/login", "/signup"]);
 
 export default function App() {
-  const loc = useLocation();
   const nav = useNavigate();
-  const { data: me } = useQuery<User | null>({
+  const loc = useLocation();
+
+  const { data: me, isLoading } = useQuery<User | null>({
     queryKey: ["me"],
     queryFn: async () => {
       try {
@@ -14,51 +20,33 @@ export default function App() {
         return null;
       }
     },
+    refetchInterval: 60_000,
   });
+  useLevelUpDetector(me?.level);
 
-  async function logout() {
-    await api.post("/auth/logout");
-    window.location.href = "/login";
+  // Redirect to /login if user lands on a protected page without auth
+  useEffect(() => {
+    if (isLoading) return;
+    if (!me && !PUBLIC_PATHS.has(loc.pathname)) {
+      nav("/login", { replace: true, state: { from: loc.pathname } });
+    }
+  }, [me, isLoading, loc.pathname, nav]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-white/40">
+        <div className="animate-pulse text-sm">Loading…</div>
+      </div>
+    );
   }
-
-  const isAuthPage = loc.pathname === "/login" || loc.pathname === "/signup";
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="bg-wc-green text-white sticky top-0 z-20 shadow">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
-          <Link to="/matches" className="text-lg font-bold tracking-tight">
-            ⚽ WC 2026 Hub
-          </Link>
-          <nav className="flex items-center gap-3 text-sm">
-            <Link to="/matches" className="hover:text-wc-gold">Matches</Link>
-            <Link to="/leaderboard" className="hover:text-wc-gold">Leaderboard</Link>
-            <Link to="/rewards" className="hover:text-wc-gold">Rewards</Link>
-            <Link to="/shop" className="hover:text-wc-gold">Shop</Link>
-            {me ? (
-              <>
-                <Link to="/profile" className="hover:text-wc-gold">
-                  {me.display_name} · {me.total_points}pt · L{me.level}
-                </Link>
-                <button onClick={logout} className="text-xs underline opacity-70 hover:opacity-100">
-                  Log out
-                </button>
-              </>
-            ) : !isAuthPage ? (
-              <button
-                onClick={() => nav("/login")}
-                className="bg-wc-gold text-wc-ink font-semibold px-3 py-1 rounded"
-              >
-                Log in
-              </button>
-            ) : null}
-          </nav>
-        </div>
-      </header>
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6">
+      <Header me={me ?? null} />
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
         <Outlet />
       </main>
-      <footer className="text-center text-xs text-white/40 py-4">
+      <footer className="text-center text-xs text-white/30 py-8">
         © 2026 World Cup Prediction Hub
       </footer>
     </div>

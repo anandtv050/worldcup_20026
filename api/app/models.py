@@ -24,6 +24,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
+    user_code: Mapped[str] = mapped_column(String(12), unique=True, nullable=False, index=True)
+    referred_by: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     display_name: Mapped[str] = mapped_column(String(60), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     country: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
@@ -66,6 +70,7 @@ class Match(Base):
     away_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stage: Mapped[str] = mapped_column(String(16), nullable=False, default="group")  # group/r16/qf/sf/final
     points_computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_test: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     home_team: Mapped[Team] = relationship("Team", foreign_keys=[home_team_id], lazy="joined")
@@ -82,8 +87,9 @@ class Prediction(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=False)
-    predicted_home_score: Mapped[int] = mapped_column(Integer, nullable=False)
-    predicted_away_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    prediction_text: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    predicted_home_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    predicted_away_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     predicted_winner_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     confidence_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     points_awarded: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -221,3 +227,42 @@ class ShareEvent(Base):
     ref_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     platform: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class MatchTake(Base):
+    """User-typed hot take on a match. No admin involvement, no scoring —
+    just public free-form predictions/calls for social signal."""
+    __tablename__ = "match_takes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    body: Mapped[str] = mapped_column(String(280), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class UserTeam(Base):
+    """User-created friend league. Anyone with the invite code can join."""
+    __tablename__ = "user_teams"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    slug: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    invite_code: Mapped[str] = mapped_column(String(12), unique=True, nullable=False)
+    owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    max_members: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class UserTeamMember(Base):
+    __tablename__ = "user_team_members"
+    __table_args__ = (
+        UniqueConstraint("user_team_id", "user_id", name="uq_team_member_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_team_id: Mapped[int] = mapped_column(ForeignKey("user_teams.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")  # owner / member
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

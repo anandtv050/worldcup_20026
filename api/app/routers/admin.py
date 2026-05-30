@@ -328,6 +328,77 @@ async def update_redemption(redemption_id: int, data: RedemptionUpdateIn, db: As
     return {"ok": True, "id": r.id, "status": r.status}
 
 
+@router.get("/queue/matches", dependencies=[Depends(require_admin)])
+async def queue_matches(db: AsyncSession = Depends(get_db), limit: int = 50):
+    """Matches that need scoring: kickoff <= now AND status != 'final'.
+    Joined with team names so the admin doesn't need a lookup table."""
+    from datetime import datetime, timezone
+    from sqlalchemy.orm import aliased
+    Home = aliased(Team)
+    Away = aliased(Team)
+    stmt = (
+        select(Match, Home, Away)
+        .join(Home, Match.home_team_id == Home.id)
+        .join(Away, Match.away_team_id == Away.id)
+        .where(
+            Match.is_test.is_(False),
+            Match.status != "final",
+            Match.kickoff_utc <= datetime.now(timezone.utc),
+        )
+        .order_by(Match.kickoff_utc.asc())
+        .limit(limit)
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": m.id,
+            "home_team": h.name,
+            "home_code": h.code,
+            "away_team": a.name,
+            "away_code": a.code,
+            "kickoff_utc": m.kickoff_utc,
+            "stage": m.stage,
+            "venue": m.venue,
+            "status": m.status,
+        }
+        for m, h, a in rows
+    ]
+
+
+@router.get("/queue/hot-takes", dependencies=[Depends(require_admin)])
+async def queue_hot_takes(db: AsyncSession = Depends(get_db), limit: int = 50):
+    """Hot takes awaiting resolution — match has kicked off but resolved_at is null."""
+    from datetime import datetime, timezone
+    from sqlalchemy.orm import aliased
+    Home = aliased(Team)
+    Away = aliased(Team)
+    stmt = (
+        select(HotTake, Match, Home, Away)
+        .join(Match, HotTake.match_id == Match.id)
+        .join(Home, Match.home_team_id == Home.id)
+        .join(Away, Match.away_team_id == Away.id)
+        .where(
+            HotTake.resolved_at.is_(None),
+            Match.is_test.is_(False),
+            Match.kickoff_utc <= datetime.now(timezone.utc),
+        )
+        .order_by(Match.kickoff_utc.asc(), HotTake.id.asc())
+        .limit(limit)
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": h.id,
+            "prompt_text": h.prompt_text,
+            "points_if_correct": h.points_if_correct,
+            "match_id": h.match_id,
+            "match_label": f"{home.name} vs {away.name}",
+            "kickoff_utc": m.kickoff_utc,
+        }
+        for h, m, home, away in rows
+    ]
+
+
 @router.get("/stats", dependencies=[Depends(require_admin)])
 async def admin_stats(db: AsyncSession = Depends(get_db)):
     users_count = await db.scalar(select(func.count(User.id)))

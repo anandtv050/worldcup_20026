@@ -36,6 +36,7 @@ async def submit_prediction(
     if match.kickoff_utc <= now or match.status != "scheduled":
         raise HTTPException(status_code=403, detail="Predictions locked for this match")
 
+    winner_id = _winner_team_id(match, data.predicted_home_score, data.predicted_away_score)
     existing = await db.scalar(
         select(Prediction).where(Prediction.user_id == user.id, Prediction.match_id == match_id)
     )
@@ -43,9 +44,7 @@ async def submit_prediction(
         existing.predicted_home_score = data.predicted_home_score
         existing.predicted_away_score = data.predicted_away_score
         existing.confidence_pct = data.confidence_pct
-        existing.predicted_winner_team_id = _winner_team_id(
-            match, data.predicted_home_score, data.predicted_away_score
-        )
+        existing.predicted_winner_team_id = winner_id
         await db.commit()
         await db.refresh(existing)
         return existing
@@ -56,9 +55,7 @@ async def submit_prediction(
         predicted_home_score=data.predicted_home_score,
         predicted_away_score=data.predicted_away_score,
         confidence_pct=data.confidence_pct,
-        predicted_winner_team_id=_winner_team_id(
-            match, data.predicted_home_score, data.predicted_away_score
-        ),
+        predicted_winner_team_id=winner_id,
     )
     db.add(pred)
     try:

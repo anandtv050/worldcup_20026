@@ -31,6 +31,7 @@ async function request<T>(path: string, init: RequestInitX = {}): Promise<T> {
 export const api = {
   get: <T>(p: string) => request<T>(p),
   post: <T>(p: string, body?: unknown) => request<T>(p, { method: "POST", json: body }),
+  patch: <T>(p: string, body?: unknown) => request<T>(p, { method: "PATCH", json: body }),
   delete: <T>(p: string) => request<T>(p, { method: "DELETE" }),
 };
 
@@ -38,6 +39,7 @@ export const api = {
 export type User = {
   id: number;
   email: string;
+  user_code: string;
   display_name: string;
   avatar_url: string | null;
   country: string | null;
@@ -47,6 +49,15 @@ export type User = {
   level: number;
   current_streak: number;
   best_streak: number;
+};
+
+export type UserCard = {
+  id: number;
+  user_code: string;
+  display_name: string;
+  country: string | null;
+  level: number;
+  avatar_url: string | null;
 };
 
 export type Team = { id: number; code: string; name: string; flag_url: string | null; group_code: string | null };
@@ -100,4 +111,26 @@ export type Leaderboard = {
   entries: LeaderboardEntry[];
   your_rank: number | null;
   your_points: number | null;
+};
+
+export type HotTakeSignal = {
+  hot_take_id: number;
+  total_picks: number;
+  counts: Record<string, number>;
+  percentages: Record<string, number>;
+  your_pick: string | null;
+  resolved_value: string | null;
+};
+
+export type Sponsor = {
+  id: number;
+  name: string;
+  banner_url: string | null;
+  target_url: string;
+  slot: string;
+};
+
+export type ShareCard = {
+  url: string;
+  filename: string;
 };

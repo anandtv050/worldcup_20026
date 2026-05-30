@@ -11,6 +11,7 @@ class SignupIn(BaseModel):
     tz: str | None = Field(default=None, max_length=64)
     whatsapp_phone: str | None = Field(default=None, max_length=20)
     whatsapp_optin: bool = False
+    referral_code: str | None = Field(default=None, max_length=12)
 
 
 class LoginIn(BaseModel):
@@ -23,6 +24,7 @@ class UserOut(BaseModel):
 
     id: int
     email: str
+    user_code: str
     display_name: str
     avatar_url: str | None
     country: str | None
@@ -73,8 +75,8 @@ class PredictionOut(BaseModel):
 
     id: int
     match_id: int
-    predicted_home_score: int
-    predicted_away_score: int
+    predicted_home_score: int | None
+    predicted_away_score: int | None
     confidence_pct: int
     points_awarded: int | None
     locked_at: datetime | None

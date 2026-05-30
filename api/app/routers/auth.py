@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import User
+from app.models import PointsLedger, User
 from app.schemas import LoginIn, SignupIn, UserOut
 from app.security import create_jwt, hash_password, verify_password
+from app.user_codes import REFERRAL_BONUS, allocate_user_code, normalize_code
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
@@ -47,18 +48,47 @@ async def signup(data: SignupIn, response: Response, db: AsyncSession = Depends(
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
+    # Look up referrer (if any) before creating the new user
+    ref_code = normalize_code(data.referral_code)
+    referrer: User | None = None
+    if ref_code:
+        referrer = await db.scalar(select(User).where(User.user_code == ref_code))
+        # Silent fail if invalid — don't block signup on bad code, just skip the bonus
+
+    user_code = await allocate_user_code(db)
     user = User(
         email=data.email,
         password_hash=hash_password(data.password),
         display_name=data.display_name,
+        user_code=user_code,
+        referred_by=referrer.id if referrer else None,
         country=data.country.upper() if data.country else None,
         tz=data.tz or "UTC",
         whatsapp_phone=data.whatsapp_phone,
         whatsapp_optin=data.whatsapp_optin,
-        # Auto-verify in local dev when email not configured
         email_verified_at=datetime.now(timezone.utc) if not settings.email_enabled else None,
     )
     db.add(user)
+    await db.flush()  # need user.id for ledger rows
+
+    # Award referral bonuses (idempotent via ledger unique constraint)
+    if referrer:
+        db.add(PointsLedger(
+            user_id=user.id, delta=REFERRAL_BONUS, reason="referral_signup",
+            ref_table="users", ref_id=referrer.id,
+            note=f"Joined via {referrer.user_code}",
+        ))
+        user.total_points += REFERRAL_BONUS
+        user.xp += REFERRAL_BONUS
+
+        db.add(PointsLedger(
+            user_id=referrer.id, delta=REFERRAL_BONUS, reason="referral_reward",
+            ref_table="users", ref_id=user.id,
+            note=f"Referred {user.display_name}",
+        ))
+        referrer.total_points += REFERRAL_BONUS
+        referrer.xp += REFERRAL_BONUS
+
     await db.commit()
     await db.refresh(user)
 
