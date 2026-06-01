@@ -16,6 +16,7 @@ const LS_KEY = "wc_admin_token";
 type Tab =
   | "overview" | "matches" | "teams" | "hot_takes"
   | "rewards" | "redemptions" | "sponsors" | "products"
+  | "sponsor_accounts" | "reward_approvals"
   | "users" | "notepad";
 
 const NAV: { id: Tab; label: string; icon: string }[] = [
@@ -25,7 +26,9 @@ const NAV: { id: Tab; label: string; icon: string }[] = [
   { id: "hot_takes", label: "Hot takes", icon: "🔥" },
   { id: "rewards", label: "Rewards", icon: "🎁" },
   { id: "redemptions", label: "Redemptions", icon: "📦" },
-  { id: "sponsors", label: "Sponsors", icon: "📣" },
+  { id: "sponsor_accounts", label: "Sponsor accounts", icon: "🤝" },
+  { id: "reward_approvals", label: "Reward approvals", icon: "✅" },
+  { id: "sponsors", label: "Ad sponsors", icon: "📣" },
   { id: "products", label: "Products", icon: "🛍" },
   { id: "users", label: "Users", icon: "👤" },
   { id: "notepad", label: "Notepad", icon: "✎" },
@@ -103,6 +106,8 @@ export default function App() {
         {tab === "hot_takes" && <HotTakesPage token={token} />}
         {tab === "rewards" && <RewardsPage token={token} />}
         {tab === "redemptions" && <RedemptionsPage token={token} />}
+        {tab === "sponsor_accounts" && <SponsorAccountsPage token={token} />}
+        {tab === "reward_approvals" && <RewardApprovalsPage token={token} />}
         {tab === "sponsors" && <SponsorsPage token={token} />}
         {tab === "products" && <ProductsPage token={token} />}
         {tab === "users" && <UsersPage token={token} />}
@@ -228,7 +233,7 @@ function ConfirmDialog({ title, onCancel, onConfirm }: { title: string; onCancel
 }
 
 /* ============= OVERVIEW ============= */
-type Stats = { users: number; matches_total: number; matches_final: number; predictions: number; redemptions_pending: number };
+type Stats = { users: number; matches_total: number; matches_final: number; predictions: number; redemptions_pending: number; sponsors_pending: number; match_rewards_pending: number };
 type MatchQueueRow = { id: number; home_team: string; home_code: string; away_team: string; away_code: string; kickoff_utc: string; stage: string; venue: string | null; status: string };
 type Redemption = { id: number; user_id: number; reward_tier_id: number; points_spent: number; status: string; created_at: string };
 
@@ -242,12 +247,14 @@ function OverviewPage({ token }: { token: string }) {
       <PageHeader title="Overview" subtitle="Live stats and operational queues at a glance." />
 
       {stats.data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
           <Stat label="Users" value={stats.data.users} />
           <Stat label="Matches" value={stats.data.matches_total} />
           <Stat label="Scored" value={stats.data.matches_final} />
           <Stat label="Predictions" value={stats.data.predictions} />
           <Stat label="Pending claims" value={stats.data.redemptions_pending} highlight={stats.data.redemptions_pending > 0} />
+          <Stat label="Sponsors to approve" value={stats.data.sponsors_pending} highlight={stats.data.sponsors_pending > 0} />
+          <Stat label="Rewards to approve" value={stats.data.match_rewards_pending} highlight={stats.data.match_rewards_pending > 0} />
         </div>
       )}
 
@@ -463,6 +470,10 @@ function StatusPill({ status }: { status: string }) {
     live: "bg-red-100 text-red-800",
     locked: "bg-amber-100 text-amber-800",
     final: "bg-slate-200 text-slate-700",
+    pending: "bg-amber-100 text-amber-800",
+    approved: "bg-emerald-100 text-emerald-800",
+    rejected: "bg-red-100 text-red-800",
+    suspended: "bg-red-100 text-red-800",
   }[status] ?? "bg-slate-200 text-slate-700";
   return <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${cls}`}>{status}</span>;
 }
@@ -860,6 +871,139 @@ function UsersPage({ token }: { token: string }) {
         </div>
       </Section>
     </>
+  );
+}
+
+/* ============= SPONSOR ACCOUNTS (approve / suspend self-service sponsors) ============= */
+type SponsorAccount = { id: number; email: string; company_name: string; contact_name: string | null; logo_url: string | null; status: string; approved_at: string | null; created_at: string };
+function SponsorAccountsPage({ token }: { token: string }) {
+  const [filter, setFilter] = useState<"pending" | "approved" | "suspended" | "all">("pending");
+  const list = useFetch<SponsorAccount[]>(token, filter === "all" ? "/sponsor-accounts" : `/sponsor-accounts?status=${filter}`, [filter]);
+
+  async function setStatus(id: number, status: string) {
+    await apiPost(token, `/sponsor-accounts/${id}/status`, { status });
+    list.reload();
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Sponsor accounts"
+        subtitle="Self-registered sponsor companies. Approve to let them upload match rewards."
+        action={
+          <div className="flex gap-1 text-xs">
+            {(["pending", "approved", "suspended", "all"] as const).map((k) => (
+              <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded font-semibold transition-colors ${filter === k ? "bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-700"}`}>{k}</button>
+            ))}
+          </div>
+        }
+      />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No matching sponsor accounts.</p>}
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-500 text-left">
+            <tr><th className="px-4 py-2">Company</th><th className="px-4 py-2">Email</th><th className="px-4 py-2">Contact</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Joined</th><th className="px-4 py-2 text-right">Actions</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.data?.map((s) => (
+              <tr key={s.id} className="hover:bg-slate-50">
+                <td className="px-4 py-2 font-semibold">{s.company_name}</td>
+                <td className="px-4 py-2 text-xs text-slate-500">{s.email}</td>
+                <td className="px-4 py-2 text-slate-500">{s.contact_name ?? "—"}</td>
+                <td className="px-4 py-2"><StatusPill status={s.status} /></td>
+                <td className="px-4 py-2 text-xs text-slate-500">{new Date(s.created_at).toLocaleDateString()}</td>
+                <td className="px-4 py-2 text-right space-x-1">
+                  {s.status !== "approved" && <Button kind="primary" onClick={() => setStatus(s.id, "approved")}>Approve</Button>}
+                  {s.status !== "suspended" && <Button kind="danger" onClick={() => setStatus(s.id, "suspended")}>Suspend</Button>}
+                  {s.status === "suspended" && <Button kind="ghost" onClick={() => setStatus(s.id, "pending")}>Reset</Button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+    </>
+  );
+}
+
+/* ============= REWARD APPROVALS (sponsor-uploaded match prizes) ============= */
+type AdminMatchReward = {
+  id: number; title: string; description: string | null; type: string; image_url: string | null;
+  quantity: number; status: string; admin_notes: string | null; match_id: number; match_label: string;
+  kickoff_utc: string; sponsor_id: number; sponsor_name: string; created_at: string;
+};
+function RewardApprovalsPage({ token }: { token: string }) {
+  const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const list = useFetch<AdminMatchReward[]>(token, filter === "all" ? "/match-rewards" : `/match-rewards?status=${filter}`, [filter]);
+  const [rejecting, setRejecting] = useState<AdminMatchReward | null>(null);
+
+  async function approve(id: number) {
+    await apiPost(token, `/match-rewards/${id}/review`, { status: "approved" });
+    list.reload();
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Reward approvals"
+        subtitle="Match-winner prizes uploaded by sponsors. Approved rewards appear on the match in the user app."
+        action={
+          <div className="flex gap-1 text-xs">
+            {(["pending", "approved", "rejected", "all"] as const).map((k) => (
+              <button key={k} onClick={() => setFilter(k)} className={`px-3 py-1.5 rounded font-semibold transition-colors ${filter === k ? "bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-700"}`}>{k}</button>
+            ))}
+          </div>
+        }
+      />
+      <Section>
+        {list.loading && <p className="p-4 text-sm text-slate-500">Loading…</p>}
+        {list.data && list.data.length === 0 && <p className="p-4 text-sm text-slate-500">No matching rewards.</p>}
+        <ul className="divide-y divide-slate-100">
+          {list.data?.map((r) => (
+            <li key={r.id} className="px-4 py-3 flex items-start justify-between gap-4 flex-wrap">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold">{r.title}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">{r.type}</span>
+                  <StatusPill status={r.status} />
+                </div>
+                <div className="text-xs text-slate-500 mt-1">by <b>{r.sponsor_name}</b> · 🏟 {r.match_label} · {r.quantity} winner{r.quantity > 1 ? "s" : ""}</div>
+                {r.description && <p className="text-sm text-slate-600 mt-1">{r.description}</p>}
+                {r.admin_notes && <p className="text-xs text-red-600 mt-1">Note: {r.admin_notes}</p>}
+              </div>
+              <div className="flex gap-1.5 shrink-0">
+                {r.status !== "approved" && <Button kind="primary" onClick={() => approve(r.id)}>Approve</Button>}
+                {r.status !== "rejected" && <Button kind="danger" onClick={() => setRejecting(r)}>Reject</Button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      {rejecting && <RejectRewardDialog token={token} reward={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function RejectRewardDialog({ token, reward, onClose, onDone }: { token: string; reward: AdminMatchReward; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function reject() {
+    setBusy(true);
+    try { await apiPost(token, `/match-rewards/${reward.id}/review`, { status: "rejected", admin_notes: note || "Rejected" }); onDone(); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Modal title={`Reject "${reward.title}"?`} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">The sponsor will see your note. They can edit and resubmit.</p>
+        <Field label="Reason (optional)"><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="e.g. Image missing, prize unclear…" /></Field>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button kind="ghost" onClick={onClose}>Cancel</Button>
+          <Button kind="danger" onClick={reject} disabled={busy}>{busy ? "…" : "Reject reward"}</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

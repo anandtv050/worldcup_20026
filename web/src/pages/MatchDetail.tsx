@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Match, ShareCard } from "../api";
+import { api, Match, MatchReward, ShareCard } from "../api";
 import { TeamFlag } from "../components/TeamFlag";
 import { fmtCountdown, fmtTimeOnly } from "../lib/format";
 import { matchGradient } from "../lib/teamColors";
@@ -50,6 +50,10 @@ export default function MatchDetail() {
   const myPredQ = useQuery({
     queryKey: ["my-pred", matchId],
     queryFn: () => api.get<Prediction | null>(`/predictions/match/${matchId}`),
+  });
+  const rewardsQ = useQuery({
+    queryKey: ["match-rewards", matchId],
+    queryFn: () => api.get<MatchReward[]>(`/match-rewards/match/${matchId}`),
   });
 
   const [home, setHome] = useState<number>(1);
@@ -123,6 +127,13 @@ export default function MatchDetail() {
         </div>
       </div>
 
+      {/* Sponsor match-winner prize(s) */}
+      {rewardsQ.data && rewardsQ.data.length > 0 && (
+        <div className="space-y-2">
+          {rewardsQ.data.map((rw) => <MatchRewardBanner key={rw.id} reward={rw} />)}
+        </div>
+      )}
+
       {/* Score prediction */}
       <section className="card p-5">
         <div className="flex items-baseline justify-between mb-3">
@@ -158,6 +169,31 @@ export default function MatchDetail() {
       </section>
 
       <TakesSection matchId={matchId} locked={locked} />
+    </div>
+  );
+}
+
+const REWARD_EMOJI: Record<string, string> = { turf: "🥅", jersey: "👕", voucher: "🎟️", other: "🎁" };
+
+function MatchRewardBanner({ reward }: { reward: MatchReward }) {
+  return (
+    <div className="card p-4 relative overflow-hidden ring-1 ring-accent-500/30 bg-gradient-to-br from-accent-500/[0.10] to-transparent">
+      <div className="flex items-center gap-3">
+        <div className="text-2xl shrink-0">{REWARD_EMOJI[reward.type] ?? "🏆"}</div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] uppercase tracking-widest text-accent-400 font-bold">
+            Win this · top predictor{reward.quantity > 1 ? `s (${reward.quantity})` : ""}
+          </div>
+          <div className="font-bold text-sm leading-tight mt-0.5">{reward.title}</div>
+          {reward.description && <p className="text-xs text-white/55 mt-1 line-clamp-2">{reward.description}</p>}
+          <div className="text-[11px] text-white/45 mt-1.5 flex items-center gap-1.5">
+            {reward.sponsor_logo_url
+              ? <img src={reward.sponsor_logo_url} alt="" className="h-4 w-4 rounded object-contain" />
+              : <span>🤝</span>}
+            <span>Sponsored by <span className="font-semibold text-white/70">{reward.sponsor_name}</span></span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

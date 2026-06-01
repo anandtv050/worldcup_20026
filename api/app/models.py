@@ -241,6 +241,50 @@ class MatchTake(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class SponsorAccount(Base):
+    """A sponsor company's self-service login. Separate from the `sponsors`
+    banner table (admin-managed ad placements) — this is the authenticated
+    identity that uploads match-winner rewards. Gated by admin approval."""
+    __tablename__ = "sponsor_accounts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    company_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    contact_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)  # pending/approved/suspended
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class MatchReward(Base):
+    """A prize a sponsor offers to the winner(s) of a specific match.
+    Created by a sponsor (status='pending'), shown to users only once an
+    admin approves it. Distinct from `reward_tiers` (the points catalog)."""
+    __tablename__ = "match_rewards"
+    __table_args__ = (
+        Index("ix_match_rewards_match_status", "match_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    sponsor_account_id: Mapped[int] = mapped_column(
+        ForeignKey("sponsor_accounts.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    type: Mapped[str] = mapped_column(String(20), nullable=False, default="voucher")  # turf/jersey/voucher/other
+    image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)  # pending/approved/rejected
+    admin_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    sponsor: Mapped[SponsorAccount] = relationship("SponsorAccount", lazy="joined")
+
+
 class UserTeam(Base):
     """User-created friend league. Anyone with the invite code can join."""
     __tablename__ = "user_teams"

@@ -240,6 +240,62 @@ def insert_rewards(db) -> int:
     return inserted
 
 
+DEMO_SPONSOR_EMAIL = "sponsor@demo.com"
+DEMO_SPONSOR_PASSWORD = "sponsor123"
+
+
+def insert_sponsor_demo(db) -> None:
+    """Seed one approved sponsor account + one approved match-winner reward so
+    the sponsor portal, admin approvals, and the user-facing prize banner all
+    have something to show. Idempotent — keyed on the sponsor email."""
+    from app.security import hash_password
+
+    row = db.execute(
+        text("SELECT id FROM sponsor_accounts WHERE email = :e"), {"e": DEMO_SPONSOR_EMAIL}
+    ).first()
+    if row:
+        sponsor_id = row[0]
+    else:
+        sponsor_id = db.execute(
+            text(
+                """
+                INSERT INTO sponsor_accounts (email, password_hash, company_name, contact_name, status, approved_at)
+                VALUES (:e, :p, :c, :n, 'approved', now())
+                RETURNING id
+                """
+            ),
+            {"e": DEMO_SPONSOR_EMAIL, "p": hash_password(DEMO_SPONSOR_PASSWORD), "c": "TurfZone Sports", "n": "Demo Sponsor"},
+        ).scalar()
+        print(f"  + sponsor account {DEMO_SPONSOR_EMAIL} / {DEMO_SPONSOR_PASSWORD} (id={sponsor_id})")
+
+    # Attach an approved reward to the earliest non-final fixture, if none exists yet.
+    has_reward = db.execute(
+        text("SELECT id FROM match_rewards WHERE sponsor_account_id = :s"), {"s": sponsor_id}
+    ).first()
+    if not has_reward:
+        match_id = db.execute(
+            text("SELECT id FROM matches WHERE status <> 'final' AND is_test = false ORDER BY kickoff_utc ASC LIMIT 1")
+        ).scalar()
+        if match_id:
+            db.execute(
+                text(
+                    """
+                    INSERT INTO match_rewards
+                        (sponsor_account_id, match_id, title, description, type, quantity, status, approved_at)
+                    VALUES (:s, :m, :t, :d, 'turf', 1, 'approved', now())
+                    """
+                ),
+                {
+                    "s": sponsor_id,
+                    "m": match_id,
+                    "t": "2-hour turf booking for two",
+                    "d": "Top predictor of this match wins a free 2-hour turf slot at any TurfZone venue.",
+                },
+            )
+            print(f"  + approved match reward on match id={match_id}")
+    db.commit()
+
+
 def main():
     print("Seeding WC 2026 demo data...")
     with Session() as db:
@@ -249,6 +305,7 @@ def main():
         print(f"  inserted {len(mids)} fixture(s)")
         rewards = insert_rewards(db)
         print(f"  inserted {rewards} reward tier(s)")
+        insert_sponsor_demo(db)
     print("Done.")
 
 

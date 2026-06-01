@@ -23,6 +23,8 @@ from app.routers import (
     leagues as leagues_router,
     users as users_router,
     takes as takes_router,
+    sponsors_portal as sponsors_portal_router,
+    match_rewards as match_rewards_router,
 )
 
 settings = get_settings()
@@ -103,6 +105,8 @@ app.include_router(share_router.router)
 app.include_router(leagues_router.router)
 app.include_router(users_router.router)
 app.include_router(takes_router.router)
+app.include_router(sponsors_portal_router.router)
+app.include_router(match_rewards_router.router)
 
 
 @app.exception_handler(Exception)

@@ -134,3 +134,14 @@ export type ShareCard = {
   url: string;
   filename: string;
 };
+
+export type MatchReward = {
+  id: number;
+  title: string;
+  description: string | null;
+  type: string;
+  image_url: string | null;
+  quantity: number;
+  sponsor_name: string;
+  sponsor_logo_url: string | null;
+};

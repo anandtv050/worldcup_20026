@@ -25,7 +25,11 @@ See [`plan.md`](./plan.md) for the full build plan.
 - **Share cards**: 1080x1080 PNGs via Pillow → local in dev, Cloudflare R2 in prod
 - **Hot take community signal** (% who agreed with each option)
 - Token-gated admin app with full CRUD + lists + stats + redemption queue
-- Real WC2026 data seeded: 48 teams, 10 opening fixtures, hot takes, 6 reward tiers
+- **Sponsor self-service portal**: sponsors sign up → admin approves → they upload
+  match-winner rewards (turf/jersey/voucher) tied to a match → admin approves each
+  reward → it shows on the match in the user app ("🏆 Win this · top predictor")
+- Real WC2026 data seeded: 48 teams, 10 opening fixtures, hot takes, 6 reward tiers,
+  1 demo sponsor (`sponsor@demo.com` / `sponsor123`) with an approved match reward
 
 ---
 
@@ -39,6 +43,7 @@ worldcup2026/
 │   └── smoke_test.py  end-to-end live test, 22 assertions
 ├── web/        React user-facing PWA (Vite + TS + Tailwind + TanStack Query)
 ├── admin/      React admin dashboard. Separate app, DB-only coupled.
+├── sponsor/    React sponsor self-service portal (upload match rewards)
 ├── worker/     Celery worker — match locker, points compute, fixture importer
 ├── infra/      Procfile, Railway config, DEPLOY.md
 └── README.md
@@ -74,9 +79,10 @@ python seed_demo_data.py   # 48 teams + 10 fixtures + 6 rewards
 deactivate
 cd ..
 
-# 4. Install web + admin
+# 4. Install web + admin + sponsor
 cd web && npm install && cd ..
 cd admin && npm install && cd ..
+cd sponsor && npm install && cd ..
 ```
 
 ### Run (4 terminals)
@@ -100,6 +106,12 @@ cd web && npm run dev
 cd admin && npm run dev
 # Open http://localhost:5174
 # Paste the ADMIN_TOKEN from api\.env on first load
+
+# Terminal 5 — Sponsor portal
+cd sponsor && npm run dev
+# Open http://localhost:5176
+# Log in with the seeded demo sponsor (sponsor@demo.com / sponsor123),
+# or sign up a new one and approve it from the admin "Sponsor accounts" tab.
 ```
 
 ### Verify (everything in one shot)
@@ -137,7 +149,9 @@ OpenAPI docs at `http://localhost:8000/docs` once the API is running. Key routes
 - **Rewards**: `GET /rewards/tiers`, `POST /rewards/redeem`, `GET /rewards/my-redemptions`
 - **Shop**: `GET /shop/products`, `GET /shop/click/{id}` (302 + log), `GET /sponsors`
 - **Share**: `POST /share/{prediction/{id},level-up,streak}`, `GET /share-cards/{filename}`
-- **Admin** (X-Admin-Token header): create/list teams, matches, hot-takes, rewards, sponsors, products, redemptions; submit scores; resolve hot takes; update redemption status; `GET /admin/stats`
+- **Match rewards** (public): `GET /match-rewards/match/{id}` (approved sponsor prizes for a match)
+- **Sponsor portal** (`sponsor_token` cookie): `POST /sponsor/{signup,login,logout}`, `GET /sponsor/me`, `GET /sponsor/matches`, `GET/POST /sponsor/rewards`, `PATCH/DELETE /sponsor/rewards/{id}`
+- **Admin** (X-Admin-Token header): create/list teams, matches, hot-takes, rewards, sponsors, products, redemptions; submit scores; resolve hot takes; update redemption status; approve/suspend sponsor accounts (`/admin/sponsor-accounts`); approve/reject sponsor rewards (`/admin/match-rewards`); `GET /admin/stats`
 
 ---
 
@@ -147,6 +161,9 @@ OpenAPI docs at `http://localhost:8000/docs` once the API is running. Key routes
 - **Resend API key** for transactional email + pre-match reminders
 - **Real football-data.org API key** (importer is built, runs daily via Celery beat)
 - **Cloudflare R2 credentials** (share cards work locally without it)
+- **Auto-awarding sponsor rewards to match winners** — the sponsor→approve→display
+  loop is live; actually picking the winning predictor(s) and fulfilling the prize
+  still needs a "winner" definition + worker step (currently admin handles fulfillment)
 - **Friends leaderboard + match comments** (Phase 2 per `plan.md`)
 - **WhatsApp Business broadcasts** (opt-in captured at signup, broadcast infra deferred)
 - **Flutter mobile app** (same API)

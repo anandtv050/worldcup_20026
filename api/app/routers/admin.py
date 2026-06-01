@@ -4,7 +4,7 @@ the `X-Admin-Token` header. For launch we keep it simple — Phase 2 swaps to
 proper RBAC + 2FA on a separate admin.* subdomain (see plan).
 """
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -17,10 +17,12 @@ from app.models import (
     AffiliateProduct,
     HotTake,
     Match,
+    MatchReward,
     Prediction,
     Redemption,
     RewardTier,
     Sponsor,
+    SponsorAccount,
     Team,
     User,
 )
@@ -596,6 +598,100 @@ async def delete_hot_take(hot_take_id: int, db: AsyncSession = Depends(get_db)):
     return {"ok": True}
 
 
+# ===== Sponsor accounts (approve / suspend self-service sponsors) =====
+@router.get("/sponsor-accounts", dependencies=[Depends(require_admin)])
+async def list_sponsor_accounts(db: AsyncSession = Depends(get_db), status: str | None = None):
+    stmt = select(SponsorAccount).order_by(desc(SponsorAccount.created_at))
+    if status:
+        stmt = stmt.where(SponsorAccount.status == status)
+    rows = (await db.scalars(stmt)).all()
+    return [
+        {
+            "id": s.id,
+            "email": s.email,
+            "company_name": s.company_name,
+            "contact_name": s.contact_name,
+            "logo_url": s.logo_url,
+            "status": s.status,
+            "approved_at": s.approved_at,
+            "created_at": s.created_at,
+        }
+        for s in rows
+    ]
+
+
+class SponsorAccountStatusIn(BaseModel):
+    status: str = Field(pattern="^(pending|approved|suspended)$")
+
+
+@router.post("/sponsor-accounts/{sponsor_id}/status", dependencies=[Depends(require_admin)])
+async def set_sponsor_account_status(sponsor_id: int, data: SponsorAccountStatusIn, db: AsyncSession = Depends(get_db)):
+    s = await db.scalar(select(SponsorAccount).where(SponsorAccount.id == sponsor_id))
+    if not s:
+        raise HTTPException(status_code=404, detail="Sponsor account not found")
+    s.status = data.status
+    s.approved_at = datetime.now(timezone.utc) if data.status == "approved" else None
+    await db.commit()
+    return {"ok": True, "id": s.id, "status": s.status}
+
+
+# ===== Match rewards (approve / reject sponsor-uploaded prizes) =====
+@router.get("/match-rewards", dependencies=[Depends(require_admin)])
+async def list_admin_match_rewards(db: AsyncSession = Depends(get_db), status: str | None = None, limit: int = 200):
+    from sqlalchemy.orm import aliased
+    Home = aliased(Team)
+    Away = aliased(Team)
+    stmt = (
+        select(MatchReward, SponsorAccount, Home, Away, Match)
+        .join(SponsorAccount, MatchReward.sponsor_account_id == SponsorAccount.id)
+        .join(Match, MatchReward.match_id == Match.id)
+        .join(Home, Match.home_team_id == Home.id)
+        .join(Away, Match.away_team_id == Away.id)
+        .order_by(desc(MatchReward.created_at))
+        .limit(limit)
+    )
+    if status:
+        stmt = stmt.where(MatchReward.status == status)
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": r.id,
+            "title": r.title,
+            "description": r.description,
+            "type": r.type,
+            "image_url": r.image_url,
+            "quantity": r.quantity,
+            "status": r.status,
+            "admin_notes": r.admin_notes,
+            "match_id": r.match_id,
+            "match_label": f"{h.name} vs {a.name}",
+            "kickoff_utc": m.kickoff_utc,
+            "sponsor_id": sp.id,
+            "sponsor_name": sp.company_name,
+            "created_at": r.created_at,
+        }
+        for r, sp, h, a, m in rows
+    ]
+
+
+class MatchRewardReviewIn(BaseModel):
+    status: str = Field(pattern="^(approved|rejected|pending)$")
+    admin_notes: str | None = None
+
+
+@router.post("/match-rewards/{reward_id}/review", dependencies=[Depends(require_admin)])
+async def review_match_reward(reward_id: int, data: MatchRewardReviewIn, db: AsyncSession = Depends(get_db)):
+    r = await db.scalar(select(MatchReward).where(MatchReward.id == reward_id))
+    if not r:
+        raise HTTPException(status_code=404, detail="Match reward not found")
+    r.status = data.status
+    r.approved_at = datetime.now(timezone.utc) if data.status == "approved" else None
+    if data.admin_notes is not None:
+        r.admin_notes = data.admin_notes
+    await db.commit()
+    return {"ok": True, "id": r.id, "status": r.status}
+
+
 @router.get("/stats", dependencies=[Depends(require_admin)])
 async def admin_stats(db: AsyncSession = Depends(get_db)):
     users_count = await db.scalar(select(func.count(User.id)))
@@ -603,10 +699,14 @@ async def admin_stats(db: AsyncSession = Depends(get_db)):
     final_matches = await db.scalar(select(func.count(Match.id)).where(Match.status == "final"))
     predictions_count = await db.scalar(select(func.count(Prediction.id)))
     pending_redemptions = await db.scalar(select(func.count(Redemption.id)).where(Redemption.status == "pending"))
+    sponsors_pending = await db.scalar(select(func.count(SponsorAccount.id)).where(SponsorAccount.status == "pending"))
+    match_rewards_pending = await db.scalar(select(func.count(MatchReward.id)).where(MatchReward.status == "pending"))
     return {
         "users": users_count,
         "matches_total": matches_count,
         "matches_final": final_matches,
         "predictions": predictions_count,
         "redemptions_pending": pending_redemptions,
+        "sponsors_pending": sponsors_pending,
+        "match_rewards_pending": match_rewards_pending,
     }
